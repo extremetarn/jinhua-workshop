@@ -66,6 +66,16 @@ const PATHS = {
 
 export const escapeHtml = text => String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
+// 把一段文字放进剪贴板。成了回 true；浏览器不让放时回 false，由调用的一方另想办法。
+export const copyText = async text => {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch (error) {
+        return false;
+    }
+};
+
 export const icon = (name, label = '') =>
     `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"${label ? ` role="img" aria-label="${label}"` : ''} fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${PATHS[name] ?? ''}</svg>`;
 

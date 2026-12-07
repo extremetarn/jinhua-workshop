@@ -3,7 +3,7 @@
 
 import contract from '/lib/contract.js';
 import { api, saveFile } from './api.js';
-import { BRAND, KIND_NAMES, eraName, h, icon, laneName, nodeName, number, twig, when } from './ui.js';
+import { BRAND, KIND_NAMES, copyText, eraName, h, icon, laneName, nodeName, number, twig, when } from './ui.js';
 
 const $ = selector => document.querySelector(selector);
 const view = { list: $('#view-list'), detail: $('#view-detail') };
@@ -203,11 +203,26 @@ function detail({ branch, pkg }) {
             ? `照着另一版树写的（目录版本 ${made}）：个别前置或词条可能对不上，启用时插件会再核对一遍。`
             : '没有记是对着哪一版树写的：启用时插件会核对一遍。';
     const back = history.state?.list;
+    // 编号：作者回来给这一支传新版本时要填的一串。旁边一枚复制；浏览器不让复制就把编号选中，让人自己按 Ctrl+C。
+    const code = h('code', { text: branch.id });
+    const copy = h('button', { class: 'button button-sm button-quiet', type: 'button', onclick: async event => {
+        const self = event.currentTarget;
+        const done = await copyText(branch.id);
+        if (!done) {
+            const range = document.createRange();
+            range.selectNodeContents(code);
+            const chosen = window.getSelection();
+            chosen.removeAllRanges();
+            chosen.addRange(range);
+        }
+        self.replaceChildren(h('span', { html: icon(done ? 'check' : 'copy') }), done ? '编号已复制' : '已经选中，按 Ctrl+C');
+    } }, h('span', { html: icon('copy') }), '复制编号');
     return h('div', { class: 'detail' },
         h('a', { class: 'back', href: typeof back === 'string' ? back : '/' }, h('span', { html: icon('back') }), '返回列表'),
         h('div', { class: 'detail-head' },
             h('div', { class: 'detail-title' }, h('h1', { text: branch.name }), h('span', { class: 'kind kind-' + branch.kind, text: KIND_NAMES[branch.kind] ?? branch.kind })),
             h('p', { class: 'byline', text: `${branch.author} · 第 ${branch.version} 版 · ${branch.nodes} 个节点 · 下载 ${number(branch.downloads)} · 更新于 ${when(branch.updated)}` }),
+            h('p', { class: 'meta detail-id' }, '编号 ', code, copy),
             h('p', { class: 'detail-summary', text: branch.summary }),
             pkg.meta.description ? h('div', { class: 'rich detail-description', text: pkg.meta.description }) : null,
             h('div', { class: 'row detail-actions' }, download, complain),

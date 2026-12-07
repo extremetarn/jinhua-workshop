@@ -945,6 +945,19 @@ dialog::backdrop {
     margin-top: 8px;
 }
 
+/* 分支的编号与旁边的复制：窄的时候复制挪到下一行。 */
+.detail-id {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin-top: 6px;
+}
+
+.detail-id code {
+    color: var(--fg);
+}
+
 .detail-summary {
     margin-top: 12px;
     font-size: 1.1rem;

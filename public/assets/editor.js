@@ -8,7 +8,7 @@
 import contract from '/lib/contract.js';
 import { LIMITS, checkBranch, scopeOf } from '/lib/branch.js';
 import { api, saveFile } from './api.js';
-import { BRAND, KIND_NAMES, actOrder, eraName, h, icon, laneName, nodeName, twig } from './ui.js';
+import { BRAND, KIND_NAMES, actOrder, copyText, eraName, h, icon, laneName, nodeName, twig } from './ui.js';
 
 const $ = selector => document.querySelector(selector);
 const STORE = 'jinhua-workshop-draft';
@@ -70,15 +70,6 @@ function notice(kind, title, ...children) {
     host.setAttribute('tabindex', '-1');
     host.focus();
 }
-
-const copyText = async text => {
-    try {
-        await navigator.clipboard.writeText(text);
-        return true;
-    } catch (error) {
-        return false;
-    }
-};
 
 // ---------- 草稿 ----------
 
