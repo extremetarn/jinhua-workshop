@@ -1,0 +1,3 @@
+# 仓库里的文本一律用 LF：与插件逐字节比对的几份文件不因换行符而不同。
+* text=auto eol=lf
+*.png binary

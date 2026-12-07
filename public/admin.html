@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>管理工坊 · 创意工坊</title>
+    <meta name="robots" content="noindex">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f151b'/%3E%3Cpath d='M16 27V15M16 21c0-5-3.5-6.6-7-7.4 0 5 2.6 7.4 7 7.4zM16 15c0-5 3.5-6.6 7-7.4 0 5-2.6 7.4-7 7.4z' fill='none' stroke='%238fe0a0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="/assets/site.css">
+    <link rel="stylesheet" href="/assets/admin.css">
+    <script type="module" src="/assets/admin.js"></script>
+</head>
+<body>
+    <header class="site-head">
+        <div class="wrap">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>创意工坊</span><small>进化长征</small></a>
+            <nav class="site-nav" aria-label="站点导航">
+                <a href="/">分支列表</a>
+                <a href="/editor">写一支分支</a>
+                <a href="/admin" aria-current="page">管理</a>
+            </nav>
+        </div>
+    </header>
+
+    <main id="main" class="wrap" tabindex="-1">
+        <div class="admin-head">
+            <h1>管理工坊</h1>
+            <p class="lede">看举报、隐藏或删除不合规矩的分支。管理密钥只留在这一页开着的时候，关掉标签页就忘掉。</p>
+        </div>
+
+        <section class="panel gate" id="gate" aria-labelledby="gate-title">
+            <h2 id="gate-title" class="panel-title">管理密钥</h2>
+            <form id="gate-form" novalidate>
+                <div class="field">
+                    <label for="admin-key">密钥</label>
+                    <input id="admin-key" type="password" autocomplete="off" spellcheck="false" aria-describedby="gate-error" required>
+                    <span class="inline-error" id="gate-error" role="alert"></span>
+                </div>
+                <div class="row gate-actions">
+                    <button type="submit" class="button button-primary"></button>
+                </div>
+                <p class="note gate-note">密钥是部署时用 <code>npm run admin-key</code> 设的那一把；忘了就重跑一次换一把新的。</p>
+            </form>
+        </section>
+
+        <section class="desk" id="desk" aria-label="管理台" hidden>
+            <p class="meta" id="summary"></p>
+            <div class="desk-notice" id="desk-notice" role="status" aria-live="polite"></div>
+
+            <section class="section" aria-labelledby="reports-title">
+                <h2 class="section-title" id="reports-title">待处理的举报 <small id="reports-count"></small></h2>
+                <div class="stack" id="reports"></div>
+            </section>
+
+            <section class="section" aria-labelledby="branches-title">
+                <h2 class="section-title" id="branches-title">全部分支 <small id="branches-count"></small></h2>
+                <div class="table-wrap">
+                    <table>
+                        <caption class="visually-hidden">工坊里的全部分支，含被隐藏的</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">分支</th>
+                                <th scope="col">状态</th>
+                                <th scope="col" class="cell-reports">举报</th>
+                                <th scope="col">第几版 · 节点 · 下载</th>
+                                <th scope="col">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="branches"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <div class="row desk-actions">
+                <button type="button" class="button" id="reload"></button>
+                <button type="button" class="button button-quiet" id="leave">收起，忘掉密钥</button>
+            </div>
+        </section>
+    </main>
+
+    <footer class="site-foot">
+        <div class="wrap">
+            <a href="/">回到分支列表</a>
+        </div>
+    </footer>
+
+    <dialog id="confirm" aria-labelledby="confirm-title">
+        <div class="dialog-head">
+            <h2 id="confirm-title">删除这一支分支？</h2>
+            <button type="button" class="icon-button" data-close aria-label="关闭"></button>
+        </div>
+        <p class="note" id="confirm-text"></p>
+        <p class="note">它的举报一起删掉。作者那边留着密钥，但再传就算一支新的，编号也换了。只是先不让人看见的话，用「隐藏」。</p>
+        <div class="row dialog-actions">
+            <button type="button" class="button" data-close>不删</button>
+            <button type="button" class="button button-danger" id="confirm-delete">删除</button>
+        </div>
+    </dialog>
+</body>
+</html>

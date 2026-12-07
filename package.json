@@ -1,0 +1,14 @@
+{
+  "name": "jinhua-workshop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "进化长征 · 创意工坊：玩家上传、浏览与下载自定义的树分支",
+  "scripts": {
+    "sync": "node tools/sync.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "dev": "wrangler pages dev",
+    "deploy": "node tools/deploy.mjs",
+    "admin-key": "node tools/admin-key.mjs"
+  }
+}

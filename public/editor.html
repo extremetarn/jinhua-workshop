@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>写一支分支 · 创意工坊</title>
+    <meta name="description" content="在网页上写一支《进化长征》的分支：进化的部件、科技、思想。边写边核对，写完传到工坊，或下载成文件自己用。">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f151b'/%3E%3Cpath d='M16 27V15M16 21c0-5-3.5-6.6-7-7.4 0 5 2.6 7.4 7 7.4zM16 15c0-5 3.5-6.6 7-7.4 0 5-2.6 7.4-7 7.4z' fill='none' stroke='%238fe0a0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="/assets/site.css">
+    <link rel="stylesheet" href="/assets/editor.css">
+    <script type="module" src="/assets/editor.js"></script>
+</head>
+<body>
+    <header class="site-head">
+        <div class="wrap">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>创意工坊</span><small>进化长征</small></a>
+            <nav class="site-nav" aria-label="站点导航">
+                <a href="/" >分支列表</a>
+                <a href="/editor" aria-current="page">写一支分支</a>
+                <a href="/admin">管理</a>
+            </nav>
+        </div>
+    </header>
+
+    <main id="main" class="wrap" tabindex="-1">
+        <div class="editor-head">
+            <h1>写一支分支</h1>
+            <p class="lede">几个到几十个节点，挂在这棵树的某个位置上：进化的部件、科技、思想。写好的分支可以传到工坊，也可以只下载成文件自己用。</p>
+            <p class="lede note">传上来的内容要全年龄、不带个人信息。别人启用之后，你写的节点、档案与详解都会进到别人的叙事里。</p>
+        </div>
+
+        <div id="notice" class="editor-notice" role="status" aria-live="polite"></div>
+
+        <nav class="section-nav" id="section-nav" aria-label="页面的各个部分">
+            <a href="#g-branch">分支</a>
+            <a href="#g-lore">条目</a>
+            <a href="#g-nodes">节点</a>
+            <a href="#g-upload">上传</a>
+            <a href="#check">核对<span class="nav-count num" id="nav-count" hidden></span></a>
+        </nav>
+
+        <div class="editor">
+            <form id="editor" class="editor-form" novalidate autocomplete="off">
+                <fieldset class="group" id="g-branch">
+                    <legend>这一支分支</legend>
+                    <div class="grid-2" id="meta"></div>
+                </fieldset>
+
+                <fieldset class="group" id="g-lore">
+                    <legend>自带的条目 <small>可省，至多 8 条</small></legend>
+                    <p class="note group-note">写几条这一支分支独有的设定：叙事写到「触发的词」时，这一条会被带进去。词别用树上已有的名字。</p>
+                    <div id="lore" class="stack"></div>
+                </fieldset>
+
+                <fieldset class="group" id="g-nodes">
+                    <legend>节点 <small>1 到 60 个</small></legend>
+                    <p class="note group-note">名字别和树上已有的东西重样。节点解锁出来的每样东西都要写清它是什么：写到它的名字时，这段详解会被带进叙事。</p>
+                    <div id="nodes" class="stack"></div>
+                </fieldset>
+
+                <fieldset class="group" id="g-upload">
+                    <legend>传到工坊</legend>
+                    <p class="note group-note">写到一半的东西会留在这个浏览器里；作者密钥不留。</p>
+                    <div id="upload" class="stack"></div>
+                </fieldset>
+            </form>
+
+            <aside class="editor-side" aria-label="核对与出件">
+                <section class="panel" id="check" tabindex="-1" aria-labelledby="check-title">
+                    <h2 id="check-title" class="panel-title">核对</h2>
+                    <p id="check-summary" class="check-summary" role="status" aria-live="polite"></p>
+                    <ol id="problems" class="problems"></ol>
+                </section>
+                <section class="panel" aria-labelledby="where-title">
+                    <h2 id="where-title" class="panel-title">长在树的哪一段</h2>
+                    <div id="preview-twig" class="panel-twig"></div>
+                    <p id="preview-where" class="meta"></p>
+                </section>
+                <div class="stack actions">
+                    <div class="action-pair">
+                        <button type="button" class="button" id="import-button"></button>
+                        <button type="button" class="button" id="save-button"></button>
+                    </div>
+                    <button type="button" class="button button-primary" id="send-button"></button>
+                    <button type="button" class="button button-quiet button-sm" id="clear-button">清空重来</button>
+                </div>
+            </aside>
+        </div>
+    </main>
+
+    <footer class="site-foot">
+        <div class="wrap">
+            <span>核对用的规矩与「进化科研台」插件是同一份。</span>
+            <span>对着进化长征的目录版本 <code id="build">—</code></span>
+            <a href="/">回到分支列表</a>
+        </div>
+    </footer>
+
+    <dialog id="confirm" aria-labelledby="confirm-title">
+        <div class="dialog-head">
+            <h2 id="confirm-title">清空重来？</h2>
+            <button type="button" class="icon-button" data-close aria-label="关闭"></button>
+        </div>
+        <p class="note">现在写的这一支会整个丢掉，留不住。已经传到工坊的不受影响。</p>
+        <div class="row dialog-actions">
+            <button type="button" class="button" data-close>先不清</button>
+            <button type="button" class="button button-danger" id="confirm-clear">清空</button>
+        </div>
+    </dialog>
+    <input type="file" id="import" accept=".json,application/json" hidden>
+</body>
+</html>

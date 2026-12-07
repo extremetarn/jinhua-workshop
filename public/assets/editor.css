@@ -1,0 +1,362 @@
+/* 编辑器：左边是表单，右边是核对与出件；顶上贴一条分区导航 */
+
+:root {
+    --section-nav: 57px;
+}
+
+.editor-head {
+    margin-bottom: 20px;
+}
+
+.editor-head h1 {
+    margin-bottom: 8px;
+}
+
+.editor-notice:not(:empty) {
+    margin-bottom: 16px;
+}
+
+/* 分区导航：页面有几屏长，靠它在几块之间跳，标出正写到哪一块；「核对」那一格常带着还有几处不合格。 */
+.section-nav {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    gap: 4px;
+    margin: 0 0 20px;
+    padding: 8px 0;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+}
+
+.section-nav a {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 0.92rem;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.section-nav a:hover {
+    background: var(--raised);
+    color: var(--fg);
+}
+
+.section-nav a[aria-current] {
+    background: var(--raised);
+    color: var(--fg);
+    font-weight: 600;
+}
+
+.nav-count {
+    padding: 0 8px;
+    border-radius: 999px;
+    background: rgba(240, 198, 116, 0.14);
+    color: var(--warn);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.nav-count.is-ok {
+    background: rgba(143, 224, 160, 0.14);
+    color: var(--accent);
+}
+
+/* 跳到哪一块，那一块落在导航的下面，不被导航盖住。 */
+#g-branch,
+#g-lore,
+#g-nodes,
+#g-upload,
+#check {
+    scroll-margin-top: calc(var(--section-nav) + 16px);
+}
+
+.editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 32px;
+    align-items: start;
+}
+
+.editor-form {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+}
+
+.group {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 20px 20px;
+    margin: 0;
+    background: var(--surface);
+    min-width: 0;
+}
+
+.group > legend {
+    padding: 0 8px;
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+
+.group > legend small {
+    color: var(--muted);
+    font-weight: 400;
+    margin-left: 6px;
+}
+
+.group-note {
+    margin: 0 0 14px;
+}
+
+.grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 16px;
+}
+
+.field-wide {
+    grid-column: 1 / -1;
+}
+
+.grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px 14px;
+    margin-top: 12px;
+}
+
+.grid-3 .span-2 {
+    grid-column: span 2;
+}
+
+@media (max-width: 760px) {
+    .grid-3 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .grid-2 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 480px) {
+    .grid-3,
+    .grid-2 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .grid-3 .span-2,
+    .field-wide {
+        grid-column: auto;
+    }
+}
+
+.card {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    background: var(--bg);
+    min-width: 0;
+}
+
+.card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.card-title {
+    font-weight: 600;
+}
+
+.card-title .meta {
+    font-weight: 400;
+    margin-left: 4px;
+}
+
+.sub {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    min-width: 0;
+}
+
+.sub-title {
+    margin-bottom: 4px;
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+.sub > .note {
+    margin-bottom: 8px;
+}
+
+.req-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px 16px;
+    padding: 12px;
+    background: var(--surface);
+    border-radius: 8px;
+}
+
+.req-group .field {
+    flex: 1 1 240px;
+}
+
+.checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 16px;
+}
+
+.checks:empty + .note:only-child {
+    display: none;
+}
+
+.effect {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 110px;
+    gap: 10px;
+}
+
+.editor-side {
+    position: sticky;
+    top: calc(var(--section-nav) + 16px);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    /* 整栏不超出一屏：地方不够时核对栏让出来，里面的毛病清单自己滚，出件的几颗按钮始终看得见。 */
+    max-height: calc(100vh - var(--section-nav) - 32px);
+}
+
+#check {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 0;
+}
+
+@media (max-width: 1000px) {
+    .editor {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .editor-side {
+        position: static;
+        max-height: none;
+    }
+}
+
+.check-summary {
+    margin-bottom: 8px;
+    color: var(--muted);
+}
+
+.check-summary.ok {
+    color: var(--accent);
+}
+
+.problems {
+    display: grid;
+    gap: 2px;
+    flex: 0 1 auto;
+    min-height: 96px;
+    max-height: min(60vh, 480px);
+    overflow: auto;
+}
+
+.problems button {
+    display: block;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.92rem;
+    text-align: left;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.problems button:hover {
+    background: var(--raised);
+}
+
+.problems button svg {
+    width: 14px;
+    height: 14px;
+    margin-right: 6px;
+    vertical-align: -2px;
+    color: var(--danger);
+}
+
+.actions .button {
+    width: 100%;
+}
+
+.action-pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+    gap: 10px;
+}
+
+/* 一行放两颗，每颗不到 170 宽：字不折行，左右留白收一点。 */
+.action-pair .button {
+    padding-inline: 10px;
+    white-space: nowrap;
+}
+
+.actions .button-quiet {
+    width: auto;
+    align-self: center;
+}
+
+.upload-result code {
+    user-select: all;
+}
+
+.stack.gap {
+    margin-top: 16px;
+}
+
+.key-row input {
+    flex: 1 1 220px;
+    min-width: 0;
+    font-family: var(--mono);
+}
+
+.inline-fresh {
+    color: var(--warn);
+    font-size: 0.92rem;
+}
+
+.inline-fresh:empty {
+    display: none;
+}
+
+.state-problems {
+    padding-left: 1.2em;
+    list-style: disc;
+    color: var(--muted);
+    font-size: 0.95rem;
+    overflow-wrap: anywhere;
+}
+
+.state-body > .row {
+    margin-top: 8px;
+}

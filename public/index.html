@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>创意工坊 · 进化长征</title>
+    <meta name="description" content="《进化长征》的自定义树分支：浏览、下载、启用别人写的进化部件、科技与思想，或者自己写一支传上来。">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f151b'/%3E%3Cpath d='M16 27V15M16 21c0-5-3.5-6.6-7-7.4 0 5 2.6 7.4 7 7.4zM16 15c0-5 3.5-6.6 7-7.4 0 5-2.6 7.4-7 7.4z' fill='none' stroke='%238fe0a0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="/assets/site.css">
+    <script type="module" src="/assets/index.js"></script>
+</head>
+<body>
+    <header class="site-head">
+        <div class="wrap">
+            <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>创意工坊</span><small>进化长征</small></a>
+            <nav class="site-nav" aria-label="站点导航">
+                <a href="/editor">写一支分支</a>
+                <a href="/admin">管理</a>
+            </nav>
+        </div>
+    </header>
+
+    <main id="main" class="wrap" tabindex="-1">
+        <section id="view-list" aria-label="分支列表">
+            <div class="intro">
+                <h1>创意工坊</h1>
+                <p class="lede">《进化长征》的每一局都会长出自己的东西。写成一支分支传到这里，别人就能接进自己的一局：进化的部件、科技、思想都行。</p>
+                <p class="lede note">在酒馆的「进化科研台」里切到创意工坊，搜一支、点「启用到这一局」。分支的节点会出现在时代盘上，它的档案与详解会写进这一局的知识书。</p>
+            </div>
+
+            <form id="filters" class="filters" role="search" aria-label="找分支">
+                <div class="field grow">
+                    <label for="q">搜索</label>
+                    <input id="q" name="q" type="search" placeholder="名字、作者、节点、解锁出来的东西" autocomplete="off" spellcheck="false">
+                </div>
+                <fieldset class="field">
+                    <legend>类别</legend>
+                    <div class="segments">
+                        <label><input type="radio" name="kind" value="" checked><span>全部</span></label>
+                        <label><input type="radio" name="kind" value="tech"><span>科技</span></label>
+                        <label><input type="radio" name="kind" value="part"><span>进化部件</span></label>
+                        <label><input type="radio" name="kind" value="thought"><span>思想</span></label>
+                        <label><input type="radio" name="kind" value="mixed"><span>混合</span></label>
+                    </div>
+                </fieldset>
+                <div class="field">
+                    <label for="sort">排序</label>
+                    <select id="sort" name="sort">
+                        <option value="new">最近更新</option>
+                        <option value="downloads">最多下载</option>
+                        <option value="name">名称</option>
+                    </select>
+                </div>
+            </form>
+
+            <p id="count" class="result-count" tabindex="-1"></p>
+            <div id="list-state" role="status" aria-live="polite"></div>
+            <ol id="branches" class="branches" aria-busy="false"></ol>
+            <nav id="pager" class="pager" aria-label="分页"></nav>
+        </section>
+
+        <section id="view-detail" aria-label="分支详情" hidden></section>
+    </main>
+
+    <footer class="site-foot">
+        <div class="wrap">
+            <span>分支的规矩与校验，和「进化科研台」插件是同一份。</span>
+            <span>对着进化长征的目录版本 <code id="build">—</code></span>
+            <a href="https://github.com/extremetarn/evolution-tech-tree">插件：进化科研台</a>
+        </div>
+    </footer>
+
+    <dialog id="report" aria-labelledby="report-title">
+        <form id="report-form" novalidate>
+            <div class="dialog-head">
+                <h2 id="report-title">举报这支分支</h2>
+                <button type="button" class="icon-button" data-close aria-label="关闭"></button>
+            </div>
+            <p class="note">写清哪里不合规矩：不是全年龄、带着个人信息、冒充别人的东西，或者启用之后把这一局弄坏了。管理员会来看。</p>
+            <div class="field">
+                <label for="report-text">缘由</label>
+                <textarea id="report-text" name="text" rows="4" required minlength="2" maxlength="300" aria-describedby="report-hint report-error"></textarea>
+                <span id="report-hint" class="hint">2 到 300 字。</span>
+                <span id="report-error" class="inline-error" role="alert"></span>
+            </div>
+            <div class="row dialog-actions">
+                <button type="button" class="button" data-close>取消</button>
+                <button type="submit" class="button button-primary">提交举报</button>
+            </div>
+        </form>
+    </dialog>
+</body>
+</html>
