@@ -53,6 +53,10 @@
 
 编辑器里写到一半的东西留在浏览器里，作者密钥不留。管理密钥只放在标签页的 sessionStorage 里，标签页一关就忘掉。
 
+配套插件「进化科研台」的面板里也有这两样，走的都是下面的接口：「我的分支」里带一个编写页，在树上挑一个节点长出一支，写好的存在插件的设置里，
+不传上来也能当场启用到这一局；在「设置 → 站点管理」里填管理密钥认过身份之后，另有一页审核，隐藏、放开、删除、处理举报、读分支的内容都在里面做。
+管理密钥同样只留在那个标签页的 sessionStorage 里，换了工坊地址就不带着走。
+
 ## 接口
 
 `/api/` 下的每个应答都带跨域的头——这里的页面与装在酒馆里的插件都从这里来。做不成时回 `{ error, problems? }`：
@@ -68,6 +72,7 @@
 | `POST /api/branches/:id/report` | 举报，正文 `{ text }`，2 到 300 字 |
 | `GET /api/admin` | 管理总览，请求头 `X-Admin-Key` |
 | `POST /api/admin` | 管理操作，请求头 `X-Admin-Key`：`{ action: "hide", id, hidden }`、`{ action: "delete", id }`、`{ action: "resolve", id }` |
+| `GET /api/admin/branches/:id` | 读一支分支的内容 `{ branch, pkg }`，请求头 `X-Admin-Key`；隐藏着的也读得到，不算下载 |
 
 ## 规矩与限额
 

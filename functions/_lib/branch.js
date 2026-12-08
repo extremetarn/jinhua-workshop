@@ -32,14 +32,24 @@ export const LIMITS = {
 // 分支的编号：服务端发的与本机自己起的都是 12 位小写字母数字；节点的编号在分支内唯一。
 export const ID_PATTERN = /^[a-z0-9]{12}$/;
 const NODE_ID = /^[a-z0-9_]{1,32}$/;
+// 一个树上的节点长出哪一类的东西最顺：血统线、主干、环境特化上的节点是进化部件，市政上是思想，其余是科技。
+// 编辑器从它起头时用（挑前置、定新节点的类型）；节点是插件索引里的那一个（有 field，进化路线上的带 part）。
+export const typeOf = node => (node?.part || ['BLOOD', 'ADAPT', 'TRUNK', 'SPECIES'].includes(node?.field) ? 'part' : node?.field === 'CIVIC' ? 'thought' : 'tech');
+
 // 三类节点各能挂在哪：部件长在血统线或种族泳道上（定种之后只剩种族）；科技走研究类的泳道；
 // 思想长在文明的市政泳道上，星海没有市政，就近归社会学。
-const PART_LANES = ['BLOOD', 'SPECIES'];
-const PART_ACTS = ['germination', 'prehistory'];
-const TECH_LANES = ['TECH', 'STEAM', 'DIESEL', 'ATOMIC', 'CYBER', 'WASTE', 'P', 'S', 'E', 'ME'];
-const TECH_ACTS = ['civilization', 'stars', 'wasteland'];
-const THOUGHT_LANES = ['CIVIC', 'S'];
-const THOUGHT_ACTS = ['civilization', 'stars'];
+// LANE_RULES 是这几条规矩的清单，给编辑器挑选项用；核对时照它判。
+export const LANE_RULES = {
+    part: { lanes: ['BLOOD', 'SPECIES'], acts: ['germination', 'prehistory'] },
+    tech: { lanes: ['TECH', 'STEAM', 'DIESEL', 'ATOMIC', 'CYBER', 'WASTE', 'P', 'S', 'E', 'ME'], acts: ['civilization', 'stars', 'wasteland'] },
+    thought: { lanes: ['CIVIC', 'S'], acts: ['civilization', 'stars'] },
+};
+const PART_LANES = LANE_RULES.part.lanes;
+const PART_ACTS = LANE_RULES.part.acts;
+const TECH_LANES = LANE_RULES.tech.lanes;
+const TECH_ACTS = LANE_RULES.tech.acts;
+const THOUGHT_LANES = LANE_RULES.thought.lanes;
+const THOUGHT_ACTS = LANE_RULES.thought.acts;
 // 效果词条分三栏：部件取六项能力，文明与废土取文明层，星海取星海那一栏。
 const SCOPE_OF_ACT = { germination: 'civil', prehistory: 'civil', civilization: 'civil', wasteland: 'civil', stars: 'stars' };
 const SCOPE_NAMES = { part: '六项能力', civil: '文明层', stars: '星海' };

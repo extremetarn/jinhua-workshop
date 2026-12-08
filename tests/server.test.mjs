@@ -376,6 +376,28 @@ test('管理：总览、隐藏与放开、删除、处理举报；隐藏的分�
     shop.tick(1000);
     assert.equal((await shop.json('POST', `/api/branches/${shown}/report`, { body: { text: '第二条' } })).status, 200);
 
+    // 管理页读一支分支的内容：隐藏着的也读得到，不算下载；不带密钥、密钥不对的、没有这一支的都不行。
+    const read = (id, key = ADMIN) => shop.json('GET', '/api/admin/branches/' + id, { headers: key ? { 'X-Admin-Key': key } : {} });
+    assert.equal((await read(hidden, '')).status, 403);
+    assert.equal((await read(hidden, 'guess')).status, 403);
+    assert.equal((await read('000000000000')).status, 404);
+    const looked = await read(hidden);
+    assert.equal(looked.status, 200);
+    assert.deepEqual([looked.body.branch.id, looked.body.branch.name, looked.body.branch.hidden, looked.body.branch.version, looked.body.branch.reports],
+        [hidden, '改过了', true, 2, undefined]);
+    assert.deepEqual(looked.body.pkg, packageOf(checkBranch(branch('改过了'), contract)));
+    assert.equal(Object.keys(looked.body).sort().join(), 'branch,pkg');
+    assert.equal((await shop.head('GET', '/api/admin/branches/' + hidden, { headers: { 'X-Admin-Key': ADMIN } })).get('Access-Control-Allow-Origin'), '*');
+    // 读两回也不算下载。
+    await read(hidden);
+    assert.equal((await shop.db.prepare('SELECT downloads FROM branches WHERE id = ?').bind(hidden).first()).downloads, 0);
+    assert.equal((await read(shown)).body.branch.hidden, false);
+    // 只收 GET；方式不对也要先对上密钥。
+    const wrongWay = await shop.json('POST', '/api/admin/branches/' + hidden, { body: {}, headers: { 'X-Admin-Key': ADMIN } });
+    assert.deepEqual([wrongWay.status, wrongWay.body.error], [405, '这个接口只收 GET。']);
+    assert.equal((await shop.head('POST', '/api/admin/branches/' + hidden, { headers: { 'X-Admin-Key': ADMIN } })).get('Allow'), 'GET');
+    assert.equal((await shop.json('POST', '/api/admin/branches/' + hidden, { body: {} })).status, 403);
+
     const overview = await look();
     assert.deepEqual(overview.branches.map(item => [item.id, item.name, item.hidden, item.reports, item.version, item.kind]),
         [[hidden, '改过了', true, 0, 2, 'tech'], [shown, '照常列出', false, 2, 1, 'tech']]);
@@ -398,8 +420,10 @@ test('管理：总览、隐藏与放开、删除、处理举报；隐藏的分�
     // 没设管理密钥的工坊：管理接口整个用不了。
     const bare = await workshop({ admin: '' });
     assert.equal((await bare.json('GET', '/api/admin', { headers: { 'X-Admin-Key': '' } })).body.error, '这个工坊没有设管理密钥，管理页用不了。');
+    assert.equal((await bare.json('GET', '/api/admin/branches/000000000000', { headers: { 'X-Admin-Key': '' } })).body.error, '这个工坊没有设管理密钥，管理页用不了。');
     // 规矩这一层也会拒：带状态码与给玩家看的一句话。
     await assert.rejects(shop.service.admin.hide('000000000000', true), refuses(404, '工坊里没有这一支分支。'));
+    await assert.rejects(shop.service.admin.detail('000000000000'), refuses(404, '工坊里没有这一支分支。'));
     await assert.rejects(shop.service.upload({ pkg: {}, key: '' }), refuses(401, '要带作者密钥：48 位的字母数字。头一回上传时记下它，往后改这一支、撤下它都要它。'));
 });
 

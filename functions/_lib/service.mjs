@@ -6,7 +6,7 @@
 //   上传   与插件同一套校验（branch.mjs 是从插件同步来的同一份源码）；作者密钥只存散列
 //   撤下   作者凭密钥撤下自己传的分支
 //   举报   玩家举报不合规矩的分支，管理员处理
-//   管理   隐藏、删除、处理举报
+//   管理   读一支分支的内容（隐藏着的也读得到）、隐藏、删除、处理举报
 //   限流   按来访地址（散列后）计次，上传与举报有上限；读不限
 //
 // 数据在 D1（一张 SQLite）：branches 每支一行、只留最新一版；reports 举报；buckets 限流的计数。建表的语句在 schema.sql。
@@ -246,6 +246,12 @@ export function createService({ db, contract, now = Date.now, random = Math.rand
                     branches: results.map(row => ({ ...publicOf(row), hidden: row.hidden === 1, reports: row.open })),
                     reports: notes.results.map(row => ({ id: row.id, branch_id: row.branch_id, branch_name: row.branch_name, text: row.text, created: row.created })),
                 };
+            },
+            // 读一支分支的内容：隐藏着的也读得到，不算下载。管理页审读用。
+            async detail(id) {
+                const row = await rowOf(id);
+                if (!row) throw new Refused(404, '工坊里没有这一支分支。');
+                return { branch: { ...publicOf(row), hidden: row.hidden === 1 }, pkg: JSON.parse(row.pkg) };
             },
             // 隐藏的分支不列出来、也取不到；作者的密钥照旧能传新版本。
             async hide(id, hidden) {

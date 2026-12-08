@@ -10,6 +10,7 @@
 //   POST   /api/branches/:id/report   举报：正文 { text }
 //   GET    /api/admin                 管理总览：请求头 X-Admin-Key
 //   POST   /api/admin                 管理操作：请求头 X-Admin-Key，正文 { action: hide｜delete｜resolve, id, hidden? }
+//   GET    /api/admin/branches/:id    管理页读一支分支的内容（隐藏着的也读得到）：请求头 X-Admin-Key
 //
 // 做不成时一律 { error: 给玩家看的一句话, problems?: 逐条的毛病 }，状态码跟着缘由走。
 
@@ -77,9 +78,15 @@ export async function handle(request, env, service) {
             if (method !== 'GET') throw new Refused(405, '这个接口只收 GET。', [], { Allow: 'GET' });
             return reply(service.contract(), 200, { 'Cache-Control': 'public, max-age=300' });
         }
-        if (parts[1] === 'admin' && count === 2) {
+        // 管理：每一样都要对上管理密钥。比对不因为对上了几位就早返回，计时上看不出差在哪里。
+        const admin = () => {
             if (!env.ADMIN_KEY) throw new Refused(403, '这个工坊没有设管理密钥，管理页用不了。');
-            if (!same(String(request.headers.get('X-Admin-Key') ?? ''), String(env.ADMIN_KEY))) throw new Refused(403, '管理密钥不对。');
+            const given = String(request.headers.get('X-Admin-Key') ?? '');
+            if (!same(given, String(env.ADMIN_KEY))) throw new Refused(403, '管理密钥不对。');
+            return given;
+        };
+        if (parts[1] === 'admin' && count === 2) {
+            admin();
             if (method === 'GET') return reply(await service.admin.overview());
             if (method === 'POST') {
                 const body = await readJson(request);
@@ -90,6 +97,12 @@ export async function handle(request, env, service) {
                 throw new Refused(400, '没有这个管理操作：只认 hide（隐藏或放开）、delete（删除）、resolve（处理完一条举报）。');
             }
             throw new Refused(405, '这个接口只收 GET 与 POST。', [], { Allow: 'GET, POST' });
+        }
+        // 读一支分支的内容，隐藏着的也读得到：管理页审读用，不算下载。
+        if (parts[1] === 'admin' && parts[2] === 'branches' && count === 4) {
+            admin();
+            if (method !== 'GET') throw new Refused(405, '这个接口只收 GET。', [], { Allow: 'GET' });
+            return reply(await service.admin.detail(parts[3]));
         }
         if (parts[1] === 'branches' && count === 2) {
             if (method === 'GET') return reply(await service.list({ q: query('q'), kind: query('kind'), sort: query('sort') || 'new', page: query('page') || '1' }));
