@@ -10,4 +10,4 @@ compatibility_date = "2026-11-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "jinhua-workshop"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "82a1bb41-5ab0-491b-a625-c8a7f8f04fe1"

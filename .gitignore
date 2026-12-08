@@ -3,3 +3,5 @@
 node_modules/
 .dev.vars
 *.log
+# 自己收在本机的管理密钥：这个仓库是公开的，密钥不跟着走
+*密钥*.txt
