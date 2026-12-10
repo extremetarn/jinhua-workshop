@@ -1,7 +1,7 @@
 // 这一份由 tools/sync.mjs 从插件的数据（06-插件源码/data/designers.json）生成，不要手改：改了卡就重新组卡（build_all.py 会顺手同步）。
 export default {
   "schema": 1,
-  "catalogBuild": "bbca44c09b78",
+  "catalogBuild": "0f51ffe2aaf0",
   "designers": [
     {
       "id": "species",
@@ -2639,7 +2639,7 @@ export default {
           {
             "name": "科研",
             "scope": "civil",
-            "desc": "每轮的研究产出"
+            "desc": "每年的研究产出"
           },
           {
             "name": "生产力",
@@ -2664,7 +2664,7 @@ export default {
           {
             "name": "食物",
             "scope": "civil",
-            "desc": "每轮的产出"
+            "desc": "每年的产出"
           },
           {
             "name": "人口增长",
@@ -2674,12 +2674,12 @@ export default {
           {
             "name": "能量",
             "scope": "stars",
-            "desc": "星海每轮的产出"
+            "desc": "星海每年的产出"
           },
           {
             "name": "矿物",
             "scope": "stars",
-            "desc": "星海每轮的产出"
+            "desc": "星海每年的产出"
           },
           {
             "name": "合金",
@@ -3800,7 +3800,7 @@ export default {
           {
             "name": "科研",
             "scope": "civil",
-            "desc": "每轮的研究产出"
+            "desc": "每年的研究产出"
           },
           {
             "name": "生产力",
@@ -3825,7 +3825,7 @@ export default {
           {
             "name": "食物",
             "scope": "civil",
-            "desc": "每轮的产出"
+            "desc": "每年的产出"
           },
           {
             "name": "人口增长",
@@ -3835,12 +3835,12 @@ export default {
           {
             "name": "能量",
             "scope": "stars",
-            "desc": "星海每轮的产出"
+            "desc": "星海每年的产出"
           },
           {
             "name": "矿物",
             "scope": "stars",
-            "desc": "星海每轮的产出"
+            "desc": "星海每年的产出"
           },
           {
             "name": "合金",
@@ -3878,5 +3878,5 @@ export default {
       "effects": null
     }
   ],
-  "build": "397155e25080"
+  "build": "f150329450ca"
 };

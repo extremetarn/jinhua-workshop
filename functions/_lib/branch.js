@@ -293,7 +293,7 @@ export function checkBranch(pkg, contract) {
         }
         let cost = 0;
         if (!Number.isInteger(raw.cost) || raw.cost <= 0 || raw.cost > most) {
-            const base = type === 'part' ? '部件一般几十点进化点' : `这个时代每轮的基准产出是 ${Object.entries(era?.baseline ?? {}).map(([name, value]) => `${name} ${value}`).join('、') || '—'}`;
+            const base = type === 'part' ? '部件一般几十点进化点' : `这个时代每年的基准产出是 ${Object.entries(era?.baseline ?? {}).map(([name, value]) => `${name} ${value}`).join('、') || '—'}`;
             bad(where, `研究量要写 1 到 ${most.toLocaleString('en-US')} 的整数（${base}）。`);
         } else {
             cost = raw.cost;
