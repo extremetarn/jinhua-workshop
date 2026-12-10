@@ -1,7 +1,7 @@
 // 这一份由 tools/sync.mjs 从插件的数据（06-插件源码/data/designers.json）生成，不要手改：改了卡就重新组卡（build_all.py 会顺手同步）。
 export default {
   "schema": 1,
-  "catalogBuild": "ecf4adadbcc0",
+  "catalogBuild": "80a91df267ba",
   "designers": [
     {
       "id": "species",
@@ -3878,5 +3878,5 @@ export default {
       "effects": null
     }
   ],
-  "build": "9970c9ba5b9e"
+  "build": "619ec0de009c"
 };
