@@ -2,7 +2,7 @@
 //
 //   1. 确认 wrangler 登录着（没登录的先跑 wrangler login，在浏览器里点一次授权）
 //   2. 建好 D1 数据库，编号写进 wrangler.toml（配置里写的编号不在这个账号里才新建）
-//   3. 建表（语句都带 IF NOT EXISTS，重复执行无害）
+//   3. 建表（语句都带 IF NOT EXISTS，重复执行无害），并给早就建了表的库补上缺的列（tools/upgrade.mjs）
 //   4. 建好 Pages 站点（只头一回）
 //   5. 上传 public/ 与 functions/
 //   6. 从线上读回契约，核对与本地带的是同一版
@@ -14,6 +14,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import contract from '../functions/_lib/contract.js';
+import { upgrade } from './upgrade.mjs';
 import { wrangler } from './wrangler.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -54,7 +55,9 @@ async function main() {
     }
 
     run(['d1', 'execute', NAME, '--remote', '--file', 'schema.sql', '--yes']);
-    console.log('3. 表建好了。');
+    // 老库补列要赶在新代码上线之前：新代码读的列，老库里得有。
+    const noted = upgrade('remote');
+    console.log(`3. 表建好了${noted ? `，${noted}` : ''}。`);
 
     run(['pages', 'project', 'create', NAME, '--production-branch', 'main'], { allow: text => /already exists/i.test(text) });
     console.log('4. 站点有了。');

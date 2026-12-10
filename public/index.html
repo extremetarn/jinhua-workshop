@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>创意工坊 · 进化长征</title>
-    <meta name="description" content="《进化长征》的自定义树分支：浏览、下载、启用别人写的进化部件、科技与思想，或者自己写一支传上来。">
+    <meta name="description" content="《进化长征》的创意工坊：浏览、下载别人写的树分支，设计器里做出来的种族、建筑、奇观、节日、巨构、舰船，和自建的部件；也可以自己写一支分支传上来。">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f151b'/%3E%3Cpath d='M16 27V15M16 21c0-5-3.5-6.6-7-7.4 0 5 2.6 7.4 7 7.4zM16 15c0-5 3.5-6.6 7-7.4 0 5-2.6 7.4-7 7.4z' fill='none' stroke='%238fe0a0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="/assets/site.css">
     <script type="module" src="/assets/index.js"></script>
@@ -21,28 +21,25 @@
     </header>
 
     <main id="main" class="wrap" tabindex="-1">
-        <section id="view-list" aria-label="分支列表">
+        <section id="view-list" aria-label="工坊里的东西">
             <div class="intro">
                 <h1>创意工坊</h1>
-                <p class="lede">《进化长征》的每一局都会长出自己的东西。写成一支分支传到这里，别人就能接进自己的一局：进化的部件、科技、思想都行。</p>
-                <p class="lede note">在酒馆的「进化科研台」里切到创意工坊，搜一支、点「启用到这一局」。分支的节点会出现在时代盘上，它的档案与详解会写进这一局的知识书。</p>
+                <p class="lede">《进化长征》的每一局都会长出自己的东西。传到这里，别人就能接进自己的一局：写成一支分支，或者在「进化科研台」的设计器里做一件设计、新建一件自建的部件。</p>
+                <p class="lede note">在酒馆的「进化科研台」里切到创意工坊，搜一样、点「启用到这一局」或「收进设计库」。</p>
             </div>
 
-            <form id="filters" class="filters" role="search" aria-label="找分支">
+            <nav class="kinds" id="kinds" aria-label="工坊里的三类东西">
+                <a href="/" data-tab="branches">分支<small>长在树上的节点</small></a>
+                <a href="/?tab=components" data-tab="components">组件<small>自建的部件</small></a>
+                <a href="/?tab=designs" data-tab="designs">设计<small>设计器里做的</small></a>
+            </nav>
+
+            <form id="filters" class="filters" role="search" aria-label="找东西">
                 <div class="field grow">
                     <label for="q">搜索</label>
                     <input id="q" name="q" type="search" placeholder="名字、作者、节点、解锁出来的东西" autocomplete="off" spellcheck="false">
                 </div>
-                <fieldset class="field">
-                    <legend>类别</legend>
-                    <div class="segments">
-                        <label><input type="radio" name="kind" value="" checked><span>全部</span></label>
-                        <label><input type="radio" name="kind" value="tech"><span>科技</span></label>
-                        <label><input type="radio" name="kind" value="part"><span>进化部件</span></label>
-                        <label><input type="radio" name="kind" value="thought"><span>思想</span></label>
-                        <label><input type="radio" name="kind" value="mixed"><span>混合</span></label>
-                    </div>
-                </fieldset>
+                <div id="picks" class="picks"></div>
                 <div class="field">
                     <label for="sort">排序</label>
                     <select id="sort" name="sort">
@@ -55,16 +52,16 @@
 
             <p id="count" class="result-count" tabindex="-1"></p>
             <div id="list-state" role="status" aria-live="polite"></div>
-            <ol id="branches" class="branches" aria-busy="false"></ol>
+            <ol id="items" class="branches" aria-busy="false"></ol>
             <nav id="pager" class="pager" aria-label="分页"></nav>
         </section>
 
-        <section id="view-detail" aria-label="分支详情" hidden></section>
+        <section id="view-detail" aria-label="详情" hidden></section>
     </main>
 
     <footer class="site-foot">
         <div class="wrap">
-            <span>分支的规矩与校验，和「进化科研台」插件是同一份。</span>
+            <span>分支、组件与设计的规矩和校验，和「进化科研台」插件是同一份。</span>
             <span>对着进化长征的目录版本 <code id="build">—</code></span>
             <a href="https://github.com/extremetarn/evolution-tech-tree">插件：进化科研台</a>
         </div>
@@ -73,10 +70,10 @@
     <dialog id="report" aria-labelledby="report-title">
         <form id="report-form" novalidate>
             <div class="dialog-head">
-                <h2 id="report-title">举报这支分支</h2>
+                <h2 id="report-title">举报</h2>
                 <button type="button" class="icon-button" data-close aria-label="关闭"></button>
             </div>
-            <p class="note">写清哪里不合规矩：不是全年龄、带着个人信息、冒充别人的东西，或者启用之后把这一局弄坏了。管理员会来看。</p>
+            <p class="note">写清哪里不合规矩：不是全年龄、带着个人信息、冒充别人的东西，或者用上之后把这一局弄坏了。管理员会来看。</p>
             <div class="field">
                 <label for="report-text">缘由</label>
                 <textarea id="report-text" name="text" rows="4" required minlength="2" maxlength="300" aria-describedby="report-hint report-error"></textarea>

@@ -2,24 +2,31 @@
 //
 // 工坊的数据与规矩都在这里，不碰 HTTP：外面那层（http.mjs）只管把请求翻成对这里的调用、把结果翻成应答。
 //
-//   浏览   列表（搜索、类别、排序、分页）与详情
-//   上传   与插件同一套校验（branch.mjs 是从插件同步来的同一份源码）；作者密钥只存散列
-//   撤下   作者凭密钥撤下自己传的分支
-//   举报   玩家举报不合规矩的分支，管理员处理
-//   管理   读一支分支的内容（隐藏着的也读得到）、隐藏、删除、处理举报
+//   浏览   列表（搜索、类别、排序、分页）与详情。三样东西各一套、写法相同：分支、组件、设计
+//   上传   与插件同一套校验（branch.mjs、design.mjs 是从插件同步来的同一份源码）；作者密钥只存散列
+//   封面   三样都可以带一张封面与一张缩略图：存的是图片本身，另走一个接口取
+//   撤下   作者凭密钥撤下自己传的
+//   举报   玩家举报不合规矩的东西，管理员处理
+//   管理   读一样东西的内容（隐藏着的也读得到）、隐藏、删除、处理举报
 //   限流   按来访地址（散列后）计次，上传与举报有上限；读不限
 //
-// 数据在 D1（一张 SQLite）：branches 每支一行、只留最新一版；reports 举报；buckets 限流的计数。建表的语句在 schema.sql。
+// 数据在 D1（一张 SQLite）：branches 分支、works 组件与设计、covers 封面、reports 举报、buckets 限流的计数。
+// 传上来的东西都只留最新一版。建表的语句在 schema.sql。
 
 import { BRANCH_FORMAT, BRANCH_SCHEMA, checkBranch } from './branch.js';
+import { DESIGNER_NAMES, KIND_NAMES, checkComponent, checkCover, checkDesign, packageOfComponent, packageOfDesign } from './design.js';
+import designers from './designers.js';
+import ships from './ship-index.js';
 
-// 一页至多列这么多支。
+// 一页至多列这么多。
 export const PAGE_SIZE = 20;
-// 工坊至多收这么多支分支：再多的要到数据库的存储上限了。
+// 工坊至多收这么多：分支按支数，组件与设计各按件数。再多的要到数据库的存储上限了。
 export const MAX_BRANCHES = 5000;
+export const MAX_WORKS = 5000;
 // 上传与撤下时带的作者密钥：48 位小写十六进制（插件与本站编辑器起的都是这个样子）。
 const KEY = /^[0-9a-f]{48}$/;
-const BRANCH = /^[a-z0-9]{12}$/;
+// 工坊发的编号：12 位小写字母数字。
+const ID = /^[a-z0-9]{12}$/;
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const SORTS = {
@@ -27,7 +34,10 @@ const SORTS = {
     downloads: 'downloads DESC, updated DESC, id ASC',
     name: 'name ASC, id ASC',
 };
-const KINDS = ['tech', 'part', 'thought', 'mixed'];
+// 搜索比的是这几列；LIKE 的通配符前头加了转义。
+const SEARCH = "(name LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR author LIKE ? ESCAPE '\\' OR terms LIKE ? ESCAPE '\\')";
+// 类别的写法：管理操作里指明是哪一类；写错了这样说。
+export const KIND_MESSAGE = `类别只认 ${Object.entries(KIND_NAMES).map(([id, name]) => `${id}（${name}）`).join('、')}，不写是分支。`;
 
 // 这一趟做不成：status 是给客户端的状态码，message 是给玩家看的一句话，problems 是逐条的毛病，headers 是随应答带回去的头。
 export class Refused extends Error {
@@ -47,6 +57,15 @@ const sha256 = async text => {
 
 // SQL 里 LIKE 的通配符原样当字面：搜索词里的 % 与 _ 不该起作用。
 const literal = text => text.replace(/[\\%_]/g, char => '\\' + char);
+
+// 库里读出来的图片，归成 Uint8Array。D1 给的写法不止一种：线上是 ArrayBuffer，本机预览（wrangler dev）里是字节数组，
+// 测试里（node:sqlite）是 Uint8Array。认错了一种，取到的就是一张空图。
+const bytesOf = value => {
+    if (value instanceof ArrayBuffer) return new Uint8Array(value);
+    if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    if (Array.isArray(value)) return Uint8Array.from(value, Number);
+    return value;
+};
 
 // 一支分支存下来的样子：核对时规范化过的那一份。存它而不是作者交来的原件，下载到的永远是一支合格的分支。
 export function packageOf(checked) {
@@ -99,16 +118,10 @@ function spreadOf(checked, contract) {
 export function createService({ db, contract, now = Date.now, random = Math.random, salt = '' }) {
     const stamp = () => Math.floor(now());
     const fresh = () => [...crypto.getRandomValues(new Uint8Array(6))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-    const publicOf = row => ({
-        id: row.id, name: row.name, kind: row.kind, author: row.author, summary: row.summary,
-        version: row.version, nodes: row.nodes, size: row.size, downloads: row.downloads, created: row.created, updated: row.updated,
-        spread: typeof row.spread === 'string' ? JSON.parse(row.spread) : { eras: [], acts: {} },
-    });
-    const rowOf = id => db.prepare('SELECT * FROM branches WHERE id = ?').bind(id).first();
     // 来访地址只存散列：加上管理密钥当料，散列没法反推回地址。
     const tag = async ip => (await sha256(`${salt}:${ip}`)).slice(0, 32);
     const needKey = key => {
-        if (!KEY.test(String(key ?? ''))) throw new Refused(401, '要带作者密钥：48 位的字母数字。头一回上传时记下它，往后改这一支、撤下它都要它。');
+        if (!KEY.test(String(key ?? ''))) throw new Refused(401, '要带作者密钥：48 位的字母数字。头一回上传时记下它，往后改这一件、撤下它都要它。');
         return String(key);
     };
 
@@ -124,144 +137,347 @@ export function createService({ db, contract, now = Date.now, random = Math.rand
         return row.count <= most;
     }
 
-    async function erase(id) {
+    // 传东西的限流：上传与换封面都算。一个地址一个钟头至多 10 次、一天至多 50 次。
+    const gently = async ip => {
+        const who = await tag(ip);
+        if (!(await allow(`up:${who}`, 10, HOUR)) || !(await allow(`up:${who}`, 50, DAY))) throw new Refused(429, '传得太勤了，过一会儿再来。');
+    };
+
+    // 核对设计与组件时对着的东西：契约、设计器定义、舰装的索引（都是从插件同步来的）。
+    const context = { contract, designers, ships };
+    const designed = id => designers.designers.find(item => item.id === id) ?? null;
+    const listNames = (items, nameOf) => items.map(item => `${nameOf(item)}（${item.id}）`).join('、');
+    const designerIds = Object.keys(DESIGNER_NAMES);
+    const slots = designers.designers.flatMap(item => item.slots.map(slot => slot.id));
+
+    // 一件组件或设计搜得着的词：名字、简介、作者、它所属的设计器的名字以外，组件还有部位的名字与舰装的原创设定；
+    // 设计还有题目、长说明、加成的词条与幅度、各文字栏、各部位选的样式的名字、各条颜色通道的颜色名、用到的组件的名字。
+    function workTerms(kind, checked) {
+        const made = kind === 'component' ? checked.component : checked.design;
+        const designer = designed(made.designer);
+        const words = [checked.meta.name, checked.meta.summary, checked.meta.author];
+        if (designer) words.push(designer.name);
+        if (kind === 'component') words.push(checked.component.slotName, made.equipment?.effect);
+        else {
+            words.push(made.subject, checked.meta.description, ...Object.values(made.text ?? {}));
+            words.push(...(made.effects ?? []).flatMap(item => [item.term, item.size]));
+            for (const [key, value] of Object.entries(made.slots ?? {})) {
+                words.push(designer?.slots.find(slot => slot.id === key)?.styles.find(style => style.id === value)?.name ?? value);
+            }
+            words.push(...Object.values(made.colors ?? {}).flat(), ...made.customs.map(item => item.name));
+        }
+        return [...new Set(words.filter(Boolean))].join('\n').toLowerCase();
+    }
+
+    // 组件与设计各是一个架子，写法全同，只是称呼与核对的那一份不同。
+    const work = (kind, unit) => ({
+        kind, table: 'works', alias: 'w', plural: `${kind}s`, label: KIND_NAMES[kind], unit,
+        this: `这一${unit}${KIND_NAMES[kind]}`, that: `这${unit}${KIND_NAMES[kind]}`, key: 'item', most: MAX_WORKS, scoped: true,
+        check: pkg => (kind === 'component' ? checkComponent : checkDesign)(pkg, context),
+        stored: checked => (kind === 'component' ? packageOfComponent : packageOfDesign)(checked),
+        fields: (checked, text) => {
+            const made = kind === 'component' ? checked.component : checked.design;
+            return {
+                // 类别一列：组件记它用在哪（部位或舰装的系统），设计记它所属的设计器。
+                kind, name: checked.meta.name, designer: made.designer, category: kind === 'component' ? made.slot : made.designer,
+                author: checked.meta.author, summary: checked.meta.summary, size: text.length, pkg: text,
+                terms: workTerms(kind, checked),
+            };
+        },
+        light: 'w.id, w.name, w.author, w.summary, w.designer, w.category, w.version, w.size, w.downloads, w.created, w.updated',
+        shown: row => ({
+            id: row.id, kind, name: row.name, author: row.author, summary: row.summary, designer: row.designer, category: row.category,
+            version: row.version, size: row.size, downloads: row.downloads, created: row.created, updated: row.updated,
+        }),
+        filters: kind === 'component'
+            ? [['designer', 'designer', designerIds, `设计器只认${listNames(designers.designers, item => item.name)}。`],
+                ['slot', 'category', [...slots, ...ships.categories], `没有这个部位：写设计器定义里的部位编号（如 ear、roof），舰装的写它所属的系统（${ships.categories.join('、')}）。`]]
+            // 一件设计器就是一类，设计的类别不必另筛。
+            : [['designer', 'designer', designerIds, `设计器只认${listNames(designers.designers, item => item.name)}。`]],
+    });
+
+    // 三样东西各在哪张表、怎么称呼、怎么核对、存进哪几列、列表里怎么写。
+    // 语句里拼进去的表名、列名、类别都是这里写死的字面，没有一样来自来访的东西。
+    const shelves = {
+        branch: {
+            kind: 'branch', table: 'branches', alias: 'b', plural: 'branches', label: '分支', unit: '支',
+            this: '这一支分支', that: '这支分支', key: 'branch', most: MAX_BRANCHES, scoped: false,
+            check: pkg => checkBranch(pkg, contract),
+            stored: packageOf,
+            fields: (checked, text) => ({
+                name: checked.meta.name, kind: checked.kind, author: checked.meta.author, summary: checked.meta.summary, nodes: checked.nodes.length,
+                size: text.length, pkg: text, terms: termsOf(checked), spread: spreadOf(checked, contract),
+            }),
+            light: 'b.id, b.name, b.kind, b.author, b.summary, b.version, b.nodes, b.size, b.downloads, b.created, b.updated, b.spread',
+            shown: row => ({
+                id: row.id, name: row.name, kind: row.kind, author: row.author, summary: row.summary,
+                version: row.version, nodes: row.nodes, size: row.size, downloads: row.downloads, created: row.created, updated: row.updated,
+                spread: typeof row.spread === 'string' ? JSON.parse(row.spread) : { eras: [], acts: {} },
+            }),
+            // 筛选的每一项：地址栏里的名字、比的是哪一列、认哪些取值、写错了怎么说。
+            filters: [['kind', 'kind', ['tech', 'part', 'thought', 'mixed'], '类别只认 tech（科技）、part（进化部件）、thought（思想）、mixed（混合）。']],
+        },
+        component: work('component', '件'),
+        design: work('design', '件'),
+    };
+    const shelfOf = kind => {
+        const shelf = shelves[kind];
+        if (!shelf) throw new Refused(400, KIND_MESSAGE);
+        return shelf;
+    };
+
+    // 组件与设计同在一张表里：只看属于这一类的行。分支独占一张表，不必筛。
+    const scoped = shelf => (shelf.scoped ? { sql: `${shelf.alias}.kind = ?`, params: [shelf.kind] } : { sql: '', params: [] });
+    // 这一类里编号是 id 的那一行：columns 是要取的列，more 是后面再接的条件。没有返回 null。
+    const find = async (shelf, columns, id, more = '') => {
+        const scope = scoped(shelf);
+        return db.prepare(`SELECT ${columns} FROM ${shelf.table} ${shelf.alias} WHERE ${scope.sql ? `${scope.sql} AND ` : ''}id = ?${more}`)
+            .bind(...scope.params, id).first();
+    };
+    // 这一件有没有封面、是哪一版：从 covers 表里捎带出来，列表与详情不必再查一回。
+    const stampOf = shelf => `(SELECT c.stamp FROM covers c WHERE c.kind = '${shelf.kind}' AND c.item_id = ${shelf.alias}.id)`;
+    // 一样东西在库里的那一行（带着它的封面的版本号），没有返回 null。
+    const rowOf = (shelf, id) => find(shelf, `*, ${stampOf(shelf)} AS cover`, id);
+    // 封面在列表里的写法：没有封面是 null；有的话带着版本号与两处取图的地址（站内相对路径）。
+    const coverShown = (shelf, id, mark) => (mark ? {
+        v: mark,
+        image: `/api/${shelf.plural}/${id}/cover?v=${mark}`,
+        thumb: `/api/${shelf.plural}/${id}/cover/thumb?v=${mark}`,
+    } : null);
+    const publicOf = (row, shelf) => ({ ...shelf.shown(row), cover: coverShown(shelf, row.id, row.cover) });
+
+    // 存一张封面。版本号只升不降：同一个毫秒里连换两回，取图的地址也不重样。
+    async function keepCover(shelf, id, picture, at) {
+        const old = (await db.prepare('SELECT stamp FROM covers WHERE kind = ? AND item_id = ?').bind(shelf.kind, id).first())?.stamp ?? 0;
+        const mark = Math.max(at, Number(old) + 1);
+        await db.prepare(
+            `INSERT INTO covers (kind, item_id, type, width, height, data, thumb_type, thumb, stamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(kind, item_id) DO UPDATE SET type = excluded.type, width = excluded.width, height = excluded.height, data = excluded.data,
+                 thumb_type = excluded.thumb_type, thumb = excluded.thumb, stamp = excluded.stamp`,
+        ).bind(shelf.kind, id, picture.cover.type, picture.cover.width, picture.cover.height, picture.cover.bytes, picture.thumb.type, picture.thumb.bytes, mark).run();
+        return mark;
+    }
+
+    // 删掉一样东西：连它的封面与举报一起。
+    async function erase(shelf, id) {
         await db.batch([
-            db.prepare('DELETE FROM reports WHERE branch_id = ?').bind(id),
-            db.prepare('DELETE FROM branches WHERE id = ?').bind(id),
+            db.prepare('DELETE FROM covers WHERE kind = ? AND item_id = ?').bind(shelf.kind, id),
+            db.prepare('DELETE FROM reports WHERE kind = ? AND branch_id = ?').bind(shelf.kind, id),
+            db.prepare(`DELETE FROM ${shelf.table} WHERE id = ?`).bind(id),
         ]);
     }
 
+    async function listed(shelf, { q = '', sort = 'new', page = '1', ...rest } = {}) {
+        if (sort && !SORTS[sort]) throw new Refused(400, '排序只认 new（最近更新）、downloads（最多下载）、name（名称）。');
+        const scope = scoped(shelf);
+        const params = [...scope.params];
+        // 条件句：先是这一类的行（分支独占一张表，没有这一条），再是没被隐藏的。
+        const terms = ['hidden = 0'];
+        if (scope.sql) terms.unshift(scope.sql);
+        for (const [name, column, known, message] of shelf.filters) {
+            const value = String(rest[name] ?? '');
+            if (!value) continue;
+            if (!known.includes(value)) throw new Refused(400, message);
+            terms.push(`${column} = ?`);
+            params.push(value);
+        }
+        const words = String(q ?? '').trim().slice(0, 40);
+        if (words) {
+            const like = `%${literal(words.toLowerCase())}%`;
+            terms.push(SEARCH);
+            params.push(like, like, like, like);
+        }
+        const joined = terms.join(' AND ');
+        const total = (await db.prepare(`SELECT COUNT(*) AS total FROM ${shelf.table} ${shelf.alias} WHERE ${joined}`).bind(...params).first()).total;
+        const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+        const wanted = Math.floor(Number(page)) || 1;
+        const current = Math.max(1, Math.min(wanted, pages));
+        const { results } = await db.prepare(
+            `SELECT ${shelf.light}, ${stampOf(shelf)} AS cover FROM ${shelf.table} ${shelf.alias}
+             WHERE ${joined} ORDER BY ${SORTS[sort || 'new']} LIMIT ? OFFSET ?`,
+        ).bind(...params, PAGE_SIZE, (current - 1) * PAGE_SIZE).all();
+        return { items: results.map(row => publicOf(row, shelf)), page: current, pages, total, page_size: PAGE_SIZE };
+    }
+
+    // 详情。取一次算下载一次。tally 传 false 是不算下载的读法：编辑器对着编号看这一支现在带着什么封面时用。
+    async function detail(shelf, id, tally = true) {
+        const row = await find(shelf, `*, ${stampOf(shelf)} AS cover`, id, ' AND hidden = 0');
+        if (!row) throw new Refused(404, `工坊里没有${shelf.this}。`);
+        if (tally) await db.prepare(`UPDATE ${shelf.table} SET downloads = downloads + 1 WHERE id = ?`).bind(id).run();
+        return { [shelf.key]: publicOf(tally ? { ...row, downloads: row.downloads + 1 } : row, shelf), pkg: JSON.parse(row.pkg) };
+    }
+
+    // 上传一样东西。id 写着的时候是给那一件传新版本：要带它原作者的密钥。版本号由工坊记，每次加一。
+    // cover 写着的时候连封面一起换（不写是保留原来的）。
+    // 被管理员隐藏的那一件照样能传新版本，传完还是隐藏的，要等管理员放开。
+    async function upload(shelf, { pkg, id = '', key, ip, cover = null }) {
+        needKey(key);
+        await gently(ip);
+        const checked = shelf.check(pkg);
+        if (checked.problems.length) throw new Refused(400, `${shelf.that}有 ${checked.problems.length} 处不合格，传不上来。`, checked.problems);
+        const picture = cover === null ? null : checkCover(cover);
+        if (picture?.problems.length) throw new Refused(400, `${shelf.that}的封面有 ${picture.problems.length} 处不合格，传不上来。`, picture.problems);
+        const hash = await sha256(String(key));
+        const text = JSON.stringify(shelf.stored(checked));
+        const at = stamp();
+        // 存进各列的值（编号、版本号、密钥的散列、下载数、隐藏、时间这几列另算）。
+        const fields = shelf.fields(checked, text);
+        const columns = Object.keys(fields);
+        const values = Object.values(fields);
+        const target = String(id ?? '');
+        if (target) {
+            if (!ID.test(target)) throw new Refused(400, `${shelf.label}的编号不对。`);
+            const row = await rowOf(shelf, target);
+            if (!row) throw new Refused(404, `工坊里没有${shelf.this}。`);
+            if (row.key_hash !== hash) throw new Refused(403, `作者密钥不对：这一${shelf.unit}不是这把密钥传的。`);
+            await db.prepare(`UPDATE ${shelf.table} SET ${columns.map(column => `${column} = ?`).join(', ')}, updated = ?, version = version + 1 WHERE id = ?`)
+                .bind(...values, at, target).run();
+            if (picture) await keepCover(shelf, target, picture, at);
+            const next = await rowOf(shelf, target);
+            return { id: target, version: next.version, created: false, [shelf.key]: publicOf(next, shelf) };
+        }
+        const scope = scoped(shelf);
+        const total = (await db.prepare(`SELECT COUNT(*) AS total FROM ${shelf.table} ${shelf.alias}${scope.sql ? ` WHERE ${scope.sql}` : ''}`).bind(...scope.params).first()).total;
+        if (total >= shelf.most) throw new Refused(503, `工坊装满了，暂时收不下新的${shelf.label}。`);
+        // 编号是随手起的，万一撞上就再起一个。
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const made = fresh();
+            try {
+                await db.prepare(
+                    `INSERT INTO ${shelf.table} (id, ${columns.join(', ')}, version, key_hash, downloads, hidden, created, updated)
+                     VALUES (?, ${columns.map(() => '?').join(', ')}, 1, ?, 0, 0, ?, ?)`,
+                ).bind(made, ...values, hash, at, at).run();
+            } catch (error) {
+                if (attempt < 4 && /UNIQUE/i.test(String(error?.message ?? error))) continue;
+                throw error;
+            }
+            if (picture) await keepCover(shelf, made, picture, at);
+            return { id: made, version: 1, created: true, [shelf.key]: publicOf(await rowOf(shelf, made), shelf) };
+        }
+        throw new Refused(503, '编号发重了，再试一次。');
+    }
+
+    // 作者撤下自己传的：连它的封面与举报一起。
+    async function remove(shelf, id, key) {
+        needKey(key);
+        await own(shelf, id, await sha256(String(key)));
+        await erase(shelf, id);
+        return { ok: true };
+    }
+
+    async function report(shelf, id, text, ip) {
+        const said = String(text ?? '').replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
+        if (said.length < 2 || said.length > 300) throw new Refused(400, '举报要写 2 到 300 字，说清哪里不合规矩。');
+        if (!(await allow(`rp:${await tag(ip)}`, 20, DAY))) throw new Refused(429, '举报提得太勤了，过一会儿再来。');
+        // 隐藏的那一件玩家已经看不见，不必再举报。
+        if (!(await find(shelf, 'id', id, ' AND hidden = 0'))) throw new Refused(404, `工坊里没有${shelf.this}。`);
+        await db.prepare('INSERT INTO reports (kind, branch_id, text, created) VALUES (?, ?, ?, ?)').bind(shelf.kind, id, said, stamp()).run();
+        return { ok: true };
+    }
+
+    // 一张封面或缩略图本身。这一件还没有封面的取不到。
+    async function imageOf(shelf, id, thumb) {
+        const row = await db.prepare(`SELECT ${thumb ? 'thumb_type AS type, thumb AS data' : 'type, data'}, stamp FROM covers WHERE kind = ? AND item_id = ?`)
+            .bind(shelf.kind, id).first();
+        if (!row) throw new Refused(404, `${shelf.this}还没有封面。`);
+        return { type: row.type, bytes: bytesOf(row.data), stamp: row.stamp };
+    }
+    // 玩家取封面：隐藏着的与没有的都取不到（管理页另有 admin.cover）。
+    async function cover(shelf, id, thumb = false) {
+        const row = await rowOf(shelf, id);
+        if (!row || row.hidden === 1) throw new Refused(404, `工坊里没有${shelf.this}。`);
+        return imageOf(shelf, id, thumb);
+    }
+
+    // 封面是作者的：换与去掉都要对上作者的密钥。hash 是那把密钥的散列。
+    async function own(shelf, id, hash) {
+        const row = await rowOf(shelf, id);
+        if (!row) throw new Refused(404, `工坊里没有${shelf.this}。`);
+        if (row.key_hash !== hash) throw new Refused(403, `作者密钥不对：这一${shelf.unit}不是这把密钥传的。`);
+    }
+
+    // 换封面：只改封面，不算新版本，不动它自己那几列。
+    async function setCover(shelf, { id, key, cover, ip }) {
+        needKey(key);
+        await gently(ip);
+        await own(shelf, id, await sha256(String(key)));
+        const picture = checkCover(cover);
+        if (picture.problems.length) throw new Refused(400, `${shelf.that}的封面有 ${picture.problems.length} 处不合格，传不上来。`, picture.problems);
+        const mark = await keepCover(shelf, id, picture, stamp());
+        return { ok: true, cover: coverShown(shelf, id, mark) };
+    }
+
+    // 去掉封面：这一件回到没有封面的样子。
+    async function dropCover(shelf, { id, key }) {
+        needKey(key);
+        await own(shelf, id, await sha256(String(key)));
+        await db.prepare('DELETE FROM covers WHERE kind = ? AND item_id = ?').bind(shelf.kind, id).run();
+        return { ok: true, cover: null };
+    }
+
+    // 对外的几个口子：都写成异步的，类别写错了这类规矩上的拒绝也走成被拒的 Promise，调用的一方只接一种。
     return {
         contract: () => contract,
 
-        async list({ q = '', kind = '', sort = 'new', page = '1' } = {}) {
-            if (sort && !SORTS[sort]) throw new Refused(400, '排序只认 new（最近更新）、downloads（最多下载）、name（名称）。');
-            if (kind && !KINDS.includes(kind)) throw new Refused(400, '类别只认 tech（科技）、part（进化部件）、thought（思想）、mixed（混合）。');
-            const where = ['hidden = 0'];
-            const params = [];
-            if (kind) {
-                where.push('kind = ?');
-                params.push(kind);
-            }
-            const words = String(q ?? '').trim().slice(0, 40);
-            if (words) {
-                const like = `%${literal(words.toLowerCase())}%`;
-                where.push("(name LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR author LIKE ? ESCAPE '\\' OR terms LIKE ? ESCAPE '\\')");
-                params.push(like, like, like, like);
-            }
-            const total = (await db.prepare(`SELECT COUNT(*) AS total FROM branches WHERE ${where.join(' AND ')}`).bind(...params).first()).total;
-            const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-            const wanted = Math.floor(Number(page)) || 1;
-            const current = Math.max(1, Math.min(wanted, pages));
-            const { results } = await db.prepare(
-                `SELECT id, name, kind, author, summary, version, nodes, size, downloads, created, updated, spread FROM branches
-                 WHERE ${where.join(' AND ')} ORDER BY ${SORTS[sort || 'new']} LIMIT ? OFFSET ?`,
-            ).bind(...params, PAGE_SIZE, (current - 1) * PAGE_SIZE).all();
-            return { items: results.map(publicOf), page: current, pages, total, page_size: PAGE_SIZE };
-        },
-
-        // 详情。取一次算下载一次。
-        async detail(id) {
-            const row = await db.prepare('SELECT * FROM branches WHERE id = ? AND hidden = 0').bind(id).first();
-            if (!row) throw new Refused(404, '工坊里没有这一支分支。');
-            await db.prepare('UPDATE branches SET downloads = downloads + 1 WHERE id = ?').bind(id).run();
-            return { branch: publicOf({ ...row, downloads: row.downloads + 1 }), pkg: JSON.parse(row.pkg) };
-        },
-
-        // 上传一支分支。id 写着的时候是给那一支传新版本：要带它原作者的密钥。版本号由工坊记，每次加一。
-        // 被管理员隐藏的那一支照样能传新版本，传完还是隐藏的，要等管理员放开。
-        async upload({ pkg, id = '', key, ip }) {
-            needKey(key);
-            const who = await tag(ip);
-            if (!(await allow(`up:${who}`, 10, HOUR)) || !(await allow(`up:${who}`, 50, DAY))) throw new Refused(429, '传得太勤了，过一会儿再来。');
-            const checked = checkBranch(pkg, contract);
-            if (checked.problems.length) throw new Refused(400, `这支分支有 ${checked.problems.length} 处不合格，传不上来。`, checked.problems);
-            const hash = await sha256(String(key));
-            const text = JSON.stringify(packageOf(checked));
-            const at = stamp();
-            // 表里各列的次序：名字、类型、作者、简介、节点数、字数、分支包、搜索的词、长在哪一段。
-            const fields = [checked.meta.name, checked.kind, checked.meta.author, checked.meta.summary, checked.nodes.length, text.length, text, termsOf(checked), spreadOf(checked, contract)];
-            const target = String(id ?? '');
-            if (target) {
-                if (!BRANCH.test(target)) throw new Refused(400, '分支的编号不对。');
-                const row = await rowOf(target);
-                if (!row) throw new Refused(404, '工坊里没有这一支分支。');
-                if (row.key_hash !== hash) throw new Refused(403, '作者密钥不对：这一支不是这把密钥传的。');
-                await db.prepare(
-                    'UPDATE branches SET name = ?, kind = ?, author = ?, summary = ?, nodes = ?, size = ?, pkg = ?, terms = ?, spread = ?, updated = ?, version = version + 1 WHERE id = ?',
-                ).bind(...fields, at, target).run();
-                const next = await rowOf(target);
-                return { id: target, version: next.version, created: false, branch: publicOf(next) };
-            }
-            const total = (await db.prepare('SELECT COUNT(*) AS total FROM branches').first()).total;
-            if (total >= MAX_BRANCHES) throw new Refused(503, '工坊装满了，暂时收不下新的分支。');
-            // 编号是随手起的，万一撞上就再起一个。
-            for (let attempt = 0; attempt < 5; attempt++) {
-                const made = fresh();
-                try {
-                    await db.prepare(
-                        `INSERT INTO branches (id, name, kind, author, summary, version, nodes, size, pkg, terms, spread, key_hash, downloads, hidden, created, updated)
-                         VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
-                    ).bind(made, ...fields, hash, at, at).run();
-                } catch (error) {
-                    if (attempt < 4 && /UNIQUE/i.test(String(error?.message ?? error))) continue;
-                    throw error;
-                }
-                return { id: made, version: 1, created: true, branch: publicOf(await rowOf(made)) };
-            }
-            throw new Refused(503, '编号发重了，再试一次。');
-        },
-
-        // 作者撤下自己传的分支：连它的举报一起。
-        async remove(id, key) {
-            needKey(key);
-            const row = await rowOf(id);
-            if (!row) throw new Refused(404, '工坊里没有这一支分支。');
-            if (row.key_hash !== await sha256(String(key))) throw new Refused(403, '作者密钥不对：这一支不是这把密钥传的。');
-            await erase(id);
-            return { ok: true };
-        },
-
-        async report(id, text, ip) {
-            const said = String(text ?? '').replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
-            if (said.length < 2 || said.length > 300) throw new Refused(400, '举报要写 2 到 300 字，说清哪里不合规矩。');
-            if (!(await allow(`rp:${await tag(ip)}`, 20, DAY))) throw new Refused(429, '举报提得太勤了，过一会儿再来。');
-            // 隐藏的那一支玩家已经看不见，不必再举报。
-            if (!(await db.prepare('SELECT id FROM branches WHERE id = ? AND hidden = 0').bind(id).first())) throw new Refused(404, '工坊里没有这一支分支。');
-            await db.prepare('INSERT INTO reports (branch_id, text, created) VALUES (?, ?, ?)').bind(id, said, stamp()).run();
-            return { ok: true };
-        },
+        list: async (kind, query) => listed(shelfOf(kind), query),
+        detail: async (kind, id, tally = true) => detail(shelfOf(kind), id, tally),
+        upload: async (kind, args) => upload(shelfOf(kind), args),
+        remove: async (kind, id, key) => remove(shelfOf(kind), id, key),
+        report: async (kind, id, text, ip) => report(shelfOf(kind), id, text, ip),
+        cover: async (kind, id, thumb = false) => cover(shelfOf(kind), id, thumb),
+        coverSet: async (kind, args) => setCover(shelfOf(kind), args),
+        coverDrop: async (kind, args) => dropCover(shelfOf(kind), args),
 
         admin: {
             async overview() {
-                const { results } = await db.prepare(
-                    `SELECT b.*, (SELECT COUNT(*) FROM reports r WHERE r.branch_id = b.id AND r.resolved = 0) AS open
+                const { results: found } = await db.prepare(
+                    `SELECT b.*, (SELECT COUNT(*) FROM reports r WHERE r.kind = 'branch' AND r.branch_id = b.id AND r.resolved = 0) AS open, ${stampOf(shelves.branch)} AS cover
                      FROM branches b ORDER BY b.updated DESC, b.id ASC`,
                 ).all();
-                const notes = await db.prepare(
-                    `SELECT r.id, r.branch_id, r.text, r.created, b.name AS branch_name FROM reports r
-                     LEFT JOIN branches b ON b.id = r.branch_id WHERE r.resolved = 0 ORDER BY r.created DESC LIMIT 200`,
+                const { results: made } = await db.prepare(
+                    `SELECT w.*, (SELECT COUNT(*) FROM reports r WHERE r.kind = w.kind AND r.branch_id = w.id AND r.resolved = 0) AS open,
+                            (SELECT c.stamp FROM covers c WHERE c.kind = w.kind AND c.item_id = w.id) AS cover
+                     FROM works w ORDER BY w.updated DESC, w.id ASC`,
                 ).all();
+                const notes = await db.prepare(
+                    `SELECT r.id, r.kind, r.branch_id, r.text, r.created, b.name AS branch_name, w.name AS work_name FROM reports r
+                     LEFT JOIN branches b ON r.kind = 'branch' AND b.id = r.branch_id
+                     LEFT JOIN works w ON r.kind <> 'branch' AND w.id = r.branch_id
+                     WHERE r.resolved = 0 ORDER BY r.created DESC LIMIT 200`,
+                ).all();
+                const named = row => row.branch_name ?? row.work_name ?? '';
                 return {
-                    branches: results.map(row => ({ ...publicOf(row), hidden: row.hidden === 1, reports: row.open })),
-                    reports: notes.results.map(row => ({ id: row.id, branch_id: row.branch_id, branch_name: row.branch_name, text: row.text, created: row.created })),
+                    branches: found.map(row => ({ ...publicOf(row, shelves.branch), hidden: row.hidden === 1, reports: row.open })),
+                    works: made.map(row => ({ ...publicOf(row, shelves[row.kind] ?? shelves.component), hidden: row.hidden === 1, reports: row.open })),
+                    // 那一件要是已经不在库里了（老库里留下的举报），名字留空串。
+                    reports: notes.results.map(row => ({
+                        id: row.id, kind: row.kind, target_id: row.branch_id, name: named(row), text: row.text, created: row.created,
+                        branch_id: row.branch_id, branch_name: named(row),
+                    })),
                 };
             },
-            // 读一支分支的内容：隐藏着的也读得到，不算下载。管理页审读用。
-            async detail(id) {
-                const row = await rowOf(id);
-                if (!row) throw new Refused(404, '工坊里没有这一支分支。');
-                return { branch: { ...publicOf(row), hidden: row.hidden === 1 }, pkg: JSON.parse(row.pkg) };
+            // 读一样东西的内容：隐藏着的也读得到，不算下载。管理页审读用。
+            async detail(id, kind = 'branch') {
+                const shelf = shelfOf(kind);
+                const row = await rowOf(shelf, id);
+                if (!row) throw new Refused(404, `工坊里没有${shelf.this}。`);
+                return { [shelf.key]: { ...publicOf(row, shelf), hidden: row.hidden === 1 }, pkg: JSON.parse(row.pkg) };
             },
-            // 隐藏的分支不列出来、也取不到；作者的密钥照旧能传新版本。
-            async hide(id, hidden) {
-                if (!(await rowOf(id))) throw new Refused(404, '工坊里没有这一支分支。');
-                await db.prepare('UPDATE branches SET hidden = ? WHERE id = ?').bind(hidden ? 1 : 0, id).run();
+            // 管理页看封面：隐藏着的也看得到。
+            async cover(kind, id, thumb = false) {
+                return imageOf(shelfOf(kind), id, thumb);
+            },
+            // 隐藏的东西不列出来、也取不到；作者的密钥照旧能传新版本。
+            async hide(id, hidden, kind = 'branch') {
+                const shelf = shelfOf(kind);
+                if (!(await rowOf(shelf, id))) throw new Refused(404, `工坊里没有${shelf.this}。`);
+                await db.prepare(`UPDATE ${shelf.table} SET hidden = ? WHERE id = ?`).bind(hidden ? 1 : 0, id).run();
                 return { ok: true, hidden: Boolean(hidden) };
             },
-            async remove(id) {
-                if (!(await rowOf(id))) throw new Refused(404, '工坊里没有这一支分支。');
-                await erase(id);
+            async remove(id, kind = 'branch') {
+                const shelf = shelfOf(kind);
+                if (!(await rowOf(shelf, id))) throw new Refused(404, `工坊里没有${shelf.this}。`);
+                await erase(shelf, id);
                 return { ok: true };
             },
             async resolve(reportId) {

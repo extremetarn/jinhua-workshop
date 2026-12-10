@@ -3,11 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "进化长征 · 创意工坊：玩家上传、浏览与下载自定义的树分支",
+  "description": "进化长征 · 创意工坊：玩家上传、浏览与下载自定义的树分支、设计器里做出来的组件与设计",
   "scripts": {
     "sync": "node tools/sync.mjs",
     "test": "node --test tests/*.test.mjs",
-    "db:local": "wrangler d1 execute jinhua-workshop --local --file=schema.sql",
+    "db:local": "node tools/db-local.mjs",
     "dev": "wrangler pages dev",
     "deploy": "node tools/deploy.mjs",
     "admin-key": "node tools/admin-key.mjs"

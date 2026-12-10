@@ -15,7 +15,7 @@
         <div class="wrap">
             <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>创意工坊</span><small>进化长征</small></a>
             <nav class="site-nav" aria-label="站点导航">
-                <a href="/" >分支列表</a>
+                <a href="/">工坊列表</a>
                 <a href="/editor" aria-current="page">写一支分支</a>
                 <a href="/admin">管理</a>
             </nav>
@@ -35,6 +35,7 @@
             <a href="#g-branch">分支</a>
             <a href="#g-lore">条目</a>
             <a href="#g-nodes">节点</a>
+            <a href="#g-cover">封面</a>
             <a href="#g-upload">上传</a>
             <a href="#check">核对<span class="nav-count num" id="nav-count" hidden></span></a>
         </nav>
@@ -56,6 +57,12 @@
                     <legend>节点 <small>1 到 60 个</small></legend>
                     <p class="note group-note">名字别和树上已有的东西重样。节点解锁出来的每样东西都要写清它是什么：写到它的名字时，这段详解会被带进叙事。</p>
                     <div id="nodes" class="stack"></div>
+                </fieldset>
+
+                <fieldset class="group" id="g-cover">
+                    <legend>封面 <small>可省</small></legend>
+                    <p class="note group-note">给这一支分支配一张图，工坊的列表与详情页上显示的就是它。传上来时自动居中裁成 16:9，缩到合适的大小。封面要全年龄、不带个人信息。给已有的一支传新版本时不另选图，工坊上原来的封面留着。</p>
+                    <div id="cover" class="stack"></div>
                 </fieldset>
 
                 <fieldset class="group" id="g-upload">

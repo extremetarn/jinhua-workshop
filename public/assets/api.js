@@ -43,12 +43,12 @@ export async function api(path, { method = 'GET', body, key, adminKey, timeout =
     return data;
 }
 
-// 把一份分支包存成文件。
-export function saveFile(name, pkg) {
+// 把一份包存成文件。ext 是分支、组件、设计的哪一种：文件名的结尾。
+export function saveFile(name, pkg, ext = 'branch') {
     const url = URL.createObjectURL(new Blob([JSON.stringify(pkg, null, 2) + '\n'], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim() + '.branch.json';
+    link.download = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim() + '.' + ext + '.json';
     document.body.append(link);
     link.click();
     link.remove();

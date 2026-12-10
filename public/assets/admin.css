@@ -39,6 +39,15 @@
     gap: 4px 12px;
 }
 
+/* 举报卡上的标题：是一样东西的名字，与旁边那枚记号、日期排在一条底线上。 */
+.report-head .state-title {
+    overflow-wrap: anywhere;
+}
+
+.report-head .badge {
+    translate: 0 -1px;
+}
+
 .report-text {
     margin-top: 6px;
     white-space: pre-line;
@@ -48,22 +57,59 @@
     margin-top: 10px;
 }
 
+.group-note {
+    margin-bottom: 12px;
+}
+
+/* 表的第一格：一张小图，旁边名字与它底下的一行。 */
+.cell-item {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 260px;
+}
+
+.cell-item .art {
+    flex: none;
+    width: 88px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+.cell-item .art-mark {
+    width: 62%;
+}
+
+.cell-text {
+    min-width: 0;
+}
+
+.cell-name {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.cell-name:hover {
+    color: var(--accent);
+    text-decoration: underline;
+}
+
+.cell-name svg {
+    width: 14px;
+    height: 14px;
+    margin-right: 6px;
+    color: var(--muted);
+}
+
 .table-wrap td:nth-child(5) .button {
     margin: 2px 6px 2px 0;
-}
-
-.cell-branch a {
-    font-weight: 600;
-}
-
-.desk-actions {
-    margin-top: 24px;
-}
-
-@media (max-width: 720px) {
-    .table-wrap table {
-        min-width: 640px;
-    }
 }
 
 .table-wrap .cell-reports {
@@ -73,4 +119,67 @@
 .table-wrap td:nth-child(2),
 .table-wrap td:nth-child(3) {
     white-space: nowrap;
+}
+
+.desk-actions {
+    margin-top: 24px;
+}
+
+/* 窄屏上的表：只留内容、状态与操作三栏（举报数、版本与下载数在这一屏上省掉），不横着滚。 */
+@media (max-width: 720px) {
+    .table-wrap th:nth-child(3),
+    .table-wrap td:nth-child(3),
+    .table-wrap th:nth-child(4),
+    .table-wrap td:nth-child(4) {
+        display: none;
+    }
+
+    .table-wrap table {
+        min-width: 0;
+    }
+
+    .table-wrap th,
+    .table-wrap td {
+        padding: 10px;
+    }
+
+    .cell-item {
+        min-width: 0;
+        gap: 10px;
+    }
+
+    .cell-item .art {
+        width: 64px;
+    }
+
+    .table-wrap td:nth-child(5) .button {
+        display: block;
+        margin: 2px 0;
+    }
+}
+
+/* 读内容：照工坊详情页的样子排在对话框里。 */
+.peek-dialog {
+    width: min(1040px, calc(100% - 32px));
+    max-height: calc(100vh - 48px);
+    padding: 20px 24px 28px;
+    overflow: auto;
+}
+
+.peek-dialog::backdrop {
+    background: rgba(4, 8, 12, 0.82);
+}
+
+.peek-body {
+    margin-top: 4px;
+}
+
+/* 对话框里不需要返回列表的那一枚，也没有举报办成之后的提示位。 */
+.peek-body .back,
+.peek-body .detail-notice {
+    display: none;
+}
+
+.peek-body .detail-head {
+    margin-top: 0;
 }

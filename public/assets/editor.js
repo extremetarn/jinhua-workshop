@@ -1,13 +1,17 @@
 // 创意工坊 · 编辑器：在网页上写一支分支。
 //
-//   左边是表单：这一支分支、自带的条目、节点、传到工坊；右边是核对与出件；顶上贴一条分区导航。
+//   左边是表单：这一支分支、自带的条目、节点、封面、传到工坊；右边是核对与出件；顶上贴一条分区导航。
 //   边写边核对：规矩与插件、服务端是同一份源码（/lib/branch.js），毛病的每一行点得到出问题的那一栏。
 //   写到一半的东西留在这个浏览器里；作者密钥不留。
 //   出件三样：从文件读进来、下载成分支文件、传到工坊。
+//   封面可配可不配：选一张图，裁成 16:9、缩出封面与缩略图两张，随分支一起传。
+//   给已有的一支传新版本时不另选图，工坊上原来的封面留着；点了「不要封面」才撤下来。
 
 import contract from '/lib/contract.js';
 import { LIMITS, checkBranch, scopeOf } from '/lib/branch.js';
+import { checkCover, readDataUrl } from '/lib/design.js';
 import { api, saveFile } from './api.js';
+import { art } from './art.js';
 import { BRAND, KIND_NAMES, actOrder, copyText, eraName, h, icon, laneName, nodeName, twig } from './ui.js';
 
 const $ = selector => document.querySelector(selector);
@@ -77,7 +81,9 @@ const blankNode = n => ({
     id: 'n' + n, name: '', aliases: '', type: 'tech', subtype: '', era: '', lane: '', cost: '',
     requires: [], effects: [{ term: '', size: '小' }, { term: '', size: '小' }], summary: '', entry: '', unlock: [],
 });
-const blank = () => ({ meta: { name: '', summary: '', author: '', description: '' }, lore: [], nodes: [blankNode(1)], uploaded: '', serial: 2 });
+// cover 是这次新选的图（{ cover, thumb }，两张图的 data URL），没选是 null；
+// dropCover 是点了「不要封面」：这一支传上去以后不带封面。两样都没动时，工坊上原有的封面留着。
+const blank = () => ({ meta: { name: '', summary: '', author: '', description: '' }, lore: [], nodes: [blankNode(1)], cover: null, dropCover: false, uploaded: '', serial: 2 });
 
 function load() {
     try {
@@ -86,6 +92,9 @@ function load() {
         return {
             ...blank(),
             ...saved,
+            // 留着的封面只认完整的一对；缺了的当作没选。
+            cover: typeof saved.cover?.cover === 'string' && typeof saved.cover?.thumb === 'string' ? saved.cover : null,
+            dropCover: saved.dropCover === true,
             meta: { ...blank().meta, ...saved.meta },
             lore: (saved.lore ?? []).map(item => ({ keys: '', text: '', ...item })),
             nodes: (saved.nodes.length ? saved.nodes : [blankNode(1)]).map((node, at) => ({
@@ -540,6 +549,8 @@ function renderUpload() {
         $('#target-error').textContent = '';
         target.removeAttribute('aria-invalid');
         touch();
+        // 编号一填对，就去看看工坊上这一支现在带着什么封面。
+        void lookUp(draft.uploaded);
     });
 
     $('#upload').replaceChildren(
@@ -552,6 +563,123 @@ function renderUpload() {
             h('span', { class: 'inline-error', id: 'key-error', role: 'alert' })),
         field('更新已有的分支', target, { hint: '留空就是传一支新的。填上这一支的编号、带着它原来的密钥，就是给它传新版本。编号在那一支的详情页上看得到。' }),
         h('span', { class: 'inline-error', id: 'target-error', role: 'alert' }),
+    );
+}
+
+// ---------- 封面 ----------
+
+// 选了一张图：居中裁成 16:9，出两张——封面 1600×900（至多 200 KB）与列表里用的缩略图 640×360（至多 64 KB）。
+// 存不进上限就一档档降画质（先试 WebP，再试 JPEG），降到底还超就说明白。
+async function takeCover(file) {
+    const error = $('#cover-error');
+    error.textContent = '';
+    if (!file) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+        error.textContent = '只认 PNG、WebP、JPEG 的图片。';
+        return;
+    }
+    const bitmap = await createImageBitmap(file).catch(() => null);
+    if (!bitmap) {
+        error.textContent = '这张图打不开：换一张试试。';
+        return;
+    }
+    const shot = (width, height) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d');
+        // 带透明通道的图垫一层工坊的底色（存成 JPEG 时透明处才不会发黑），再缩到刚好盖住整个画面，多出来的两头裁掉。
+        context.fillStyle = '#0b131c';
+        context.fillRect(0, 0, width, height);
+        const scale = Math.max(width / bitmap.width, height / bitmap.height);
+        context.drawImage(bitmap, (width - bitmap.width * scale) / 2, (height - bitmap.height * scale) / 2, bitmap.width * scale, bitmap.height * scale);
+        return canvas;
+    };
+    const pack = (canvas, most) => {
+        for (const type of ['image/webp', 'image/jpeg']) {
+            for (const quality of [0.92, 0.86, 0.78, 0.68, 0.56]) {
+                const url = canvas.toDataURL(type, quality);
+                if ((readDataUrl(url)?.length ?? Infinity) <= most) return url;
+            }
+        }
+        return '';
+    };
+    const cover = pack(shot(1600, 900), 200000);
+    const thumb = pack(shot(640, 360), 64000);
+    bitmap.close?.();
+    if (!cover || !thumb) {
+        error.textContent = '这张图压不到规定的大小以内：换一张细节少一些的试试。';
+        return;
+    }
+    draft.cover = { cover, thumb };
+    draft.dropCover = false;
+    renderCover();
+    touch();
+}
+
+// 工坊上那一支现在带着的封面：kept 是读回来的那一张（cover 是取图的地址，没有是 null）。
+// 读的途中编号又改了，晚到的旧应答就不认了。
+let kept = { id: '', cover: null };
+let looking = 0;
+
+async function lookUp(id) {
+    const mine = ++looking;
+    if (!ID_PATTERN.test(id)) {
+        kept = { id: '', cover: null };
+        renderCover();
+        return;
+    }
+    let cover = null;
+    try {
+        cover = (await api(`/api/branches/${id}?count=0`)).branch?.cover ?? null;
+    } catch {
+        // 工坊上读不到这一支（还没有它、它被隐藏着，或者工坊暂时不在）：照样能传，只是不知道它带着什么封面。
+    }
+    if (mine !== looking || (kept.id === id && kept.cover?.v === cover?.v)) return;
+    kept = { id, cover };
+    renderCover();
+}
+
+function renderCover() {
+    const error = h('span', { class: 'inline-error', id: 'cover-error', role: 'alert' });
+    const input = h('input', { type: 'file', id: 'cover-file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
+    // 这一次选的图在前，压过工坊上那张；说了不要封面、而工坊上确实有一张可去，这一回传上去就不带了。
+    const theirs = kept.id === draft.uploaded ? kept.cover : null;
+    const mine = draft.cover ? { image: draft.cover.cover, thumb: draft.cover.thumb } : null;
+    const dropped = !mine && draft.dropCover && Boolean(theirs);
+    const shown = mine ?? (dropped ? null : theirs);
+    // 左边是预览（没有配的时候画一张相框的记号），右边是选图、要不要封面与一句说明。
+    const figure = art({ cover: shown, mark: 'cover' });
+    figure.classList.add('cover-figure');
+    const pick = h('button', { class: 'button button-sm', type: 'button', id: 'cover-pick', onclick: () => input.click() },
+        icon('image'), mine ? '换一张' : theirs ? '另选一张' : '选一张图');
+    const drop = shown ? h('button', { class: 'button button-sm button-quiet', type: 'button', id: 'cover-clear', onclick: () => {
+        draft.cover = null;
+        draft.dropCover = true;
+        renderCover();
+        touch();
+    } }, icon('close'), '不要封面') : null;
+    const keep = dropped ? h('button', { class: 'button button-sm button-quiet', type: 'button', id: 'cover-keep', onclick: () => {
+        draft.dropCover = false;
+        renderCover();
+        touch();
+    } }, icon('check'), '留着工坊上的封面') : null;
+    input.addEventListener('change', () => {
+        void takeCover(input.files[0]).finally(() => { input.value = ''; });
+    });
+    const said = dropped
+        ? '这次传上去以后，这一支就不带封面了。'
+        : !mine && theirs
+            ? '这是工坊上这一支现在用的封面。这次不另选一张，传上去还用它。'
+            : '推荐的画面是 1600×900。别的尺寸会居中裁成 16:9；带透明通道的地方垫成工坊的底色。' + (theirs ? '传上去就换掉工坊上现在那一张。' : '');
+    $('#cover').replaceChildren(
+        h('div', { class: 'cover-box' },
+            figure,
+            h('div', { class: 'stack cover-side' },
+                h('div', { class: 'row' }, pick, drop, keep),
+                h('p', { class: 'note', text: said }),
+                error)),
+        input,
     );
 }
 
@@ -572,17 +700,33 @@ async function send() {
     if (!KEY_PATTERN.test(key)) return fault('key', '要有一把作者密钥：点「起一把新的」，或者把收着的密钥粘进来。');
     const target = $('#target').value.trim().toLowerCase();
     if (target && !ID_PATTERN.test(target)) return fault('target', '分支的编号是 12 位小写字母与数字。');
+    // 封面在传之前先照工坊收下的规矩核一遍（与服务端是同一份源码）：不合格的不白跑一趟。
+    const coverProblems = draft.cover ? checkCover(draft.cover).problems : [];
+    if (coverProblems.length) return notice('error', '封面传不上去', h('ul', { class: 'state-problems' }, ...coverProblems.map(problem => h('li', { text: problem }))));
 
     const button = $('#send-button');
     button.disabled = true;
     button.replaceChildren(h('span', { class: 'spin', 'aria-hidden': 'true' }), '正在传…');
     try {
-        const reply = await api('/api/branches', { method: 'POST', body: { pkg, ...(target ? { id: target } : {}) }, key });
+        const reply = await api('/api/branches', { method: 'POST', body: { pkg, ...(target ? { id: target } : {}), ...(draft.cover ? { cover: draft.cover } : {}) }, key });
         draft.uploaded = reply.id;
+        // 草稿里说了不要封面：工坊上原先带着的话，这一回撤下来。没说的都留着。
+        let cover = reply.branch?.cover ?? null;
+        let failed = false;
+        if (!draft.cover && draft.dropCover && cover) {
+            failed = !(await api(`/api/branches/${reply.id}/cover`, { method: 'DELETE', key }).then(() => true, () => false));
+        }
+        // 工坊上现在带着的那一张，应答里已经写了，不必再读一回；这次选的图用掉了，就不留在草稿里了。
+        kept = { id: reply.id, cover };
+        looking++;
+        draft.cover = null;
+        if (!failed) draft.dropCover = false;
         store();
         $('#target').value = reply.id;
+        renderCover();
         notice('ok', reply.created ? '传上来了' : `换成了第 ${reply.version} 版`,
             h('p', { text: `这一支的编号是 ${reply.id}。编号和作者密钥一起收好：往后改它要这两样。` }),
+            failed ? h('p', { text: '工坊上的封面这一回没能去掉：它还在。再传一次，或者过一会儿再试。' }) : null,
             h('div', { class: 'row' },
                 h('a', { class: 'button button-sm', href: `/?id=${reply.id}` }, h('span', { html: icon('pin') }), '去看这一支'),
                 h('button', { class: 'button button-sm', type: 'button', onclick: async event => {
@@ -702,9 +846,12 @@ function renderAll() {
     renderMeta();
     renderLore();
     renderNodes();
+    renderCover();
     renderUpload();
     refresh();
     mark();
+    // 这份草稿上回传过：看看工坊上那一支现在带着什么封面。
+    if (ID_PATTERN.test(draft.uploaded)) void lookUp(draft.uploaded);
 }
 
 for (const mark of document.querySelectorAll('.brand-mark')) mark.innerHTML = BRAND;

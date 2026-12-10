@@ -1,17 +1,33 @@
 // 创意工坊 · 首页：浏览、搜索、看详情、下载与举报。
-// 列表的条件与打开的详情都记在地址栏里：刷新、分享、后退都照旧。
+// 三样东西——分支、组件、设计——各一栏，写法相同。看的是哪一栏、列表的条件、打开的详情都记在地址栏里：刷新、分享、后退都照旧。
+// 分支的详情是 ?id=<编号>；组件与设计的是 ?component=<编号>、?design=<编号>。
 
 import contract from '/lib/contract.js';
+import designers from '/lib/designers.js';
 import { api, saveFile } from './api.js';
-import { BRAND, KIND_NAMES, copyText, eraName, h, icon, laneName, nodeName, number, twig, when } from './ui.js';
+import { art } from './art.js';
+import { branchDetail, where } from './branch-view.js';
+import { workDetail } from './design-view.js';
+import { designerOf, slotName } from './names.js';
+import { BRAND, KIND_NAMES, SHELVES, h, icon, number, twig, when } from './ui.js';
 
 const $ = selector => document.querySelector(selector);
 const view = { list: $('#view-list'), detail: $('#view-detail') };
 const form = $('#filters');
-const slots = { state: $('#list-state'), branches: $('#branches'), pager: $('#pager'), count: $('#count'), notice: null };
-const report = { dialog: $('#report'), form: $('#report-form'), text: $('#report-text'), error: $('#report-error'), submit: $('#report-form [type="submit"]'), id: '', button: null };
+const slots = { state: $('#list-state'), items: $('#items'), pager: $('#pager'), count: $('#count'), picks: $('#picks'), notice: null };
+const report = { dialog: $('#report'), title: $('#report-title'), form: $('#report-form'), text: $('#report-text'), error: $('#report-error'), submit: $('#report-form [type="submit"]'), target: null, button: null };
+const TABS = ['branches', 'components', 'designs'];
+const BRANCH_KINDS = [['', '全部'], ['tech', '科技'], ['part', '进化部件'], ['thought', '思想'], ['mixed', '混合']];
+// 各栏搜索时搜得到什么、什么都没有时说什么。
+const NOTES = {
+    branches: { hint: '搜索也搜作者、节点的名字、别名与解锁出来的东西。', empty: '头一支可以是你的：在编辑器里写几个节点，传上来。' },
+    components: { hint: '搜索也搜作者、设计器与部位的名字、舰装的设定。', empty: '在酒馆的「进化科研台」的设计器里新建一件自建的部件，点「传到工坊」。' },
+    designs: { hint: '搜索也搜作者、题目、各部位选的样式、颜色与用到的部件的名字。', empty: '在酒馆的「进化科研台」的设计器里做一件设计，点「传到工坊」。' },
+};
 // 正在读的那一趟的号：慢的那一趟回来时对不上号就丢掉，不盖掉新的。
 let ticket = 0;
+// 现在列着的是哪一栏、什么条件：筛选取舍都从它出发改，不改的那几样照旧。
+let listing = null;
 // 这一回打开详情是不是在站内点进来的：是的话把视线挪到名字上；一打开就落在详情页的不动焦点。
 let stepped = false;
 
@@ -19,15 +35,38 @@ for (const mark of document.querySelectorAll('.brand-mark')) mark.innerHTML = BR
 for (const button of document.querySelectorAll('.icon-button[data-close]')) button.innerHTML = icon('close');
 $('#build').textContent = contract.build;
 
+// ---------- 地址栏 ----------
+
+// 地址栏里的状态：打开着哪一样东西的详情，或者是哪一栏的列表、什么条件。
+function read() {
+    const query = new URLSearchParams(location.search);
+    for (const table of TABS) {
+        const id = query.get(SHELVES[table].key);
+        if (id) return { detail: { table, id } };
+    }
+    // 排序与栏一样，地址栏里写了不认的取值就当默认的：分享出去的链接别人改过也不至于读不出列表。
+    const sort = query.get('sort');
+    return { list: {
+        tab: TABS.includes(query.get('tab')) ? query.get('tab') : 'branches',
+        q: query.get('q') ?? '', sort: ['new', 'downloads', 'name'].includes(sort) ? sort : 'new', page: query.get('page') ?? '1',
+        kind: query.get('kind') ?? '', designer: query.get('designer') ?? '', slot: query.get('slot') ?? '',
+    } };
+}
+
 const listUrl = state => {
     const query = new URLSearchParams();
+    if (state.tab !== 'branches') query.set('tab', state.tab);
     if (state.q) query.set('q', state.q);
-    if (state.kind) query.set('kind', state.kind);
+    if (state.tab === 'branches' && state.kind) query.set('kind', state.kind);
+    if (state.tab !== 'branches' && state.designer) query.set('designer', state.designer);
+    if (state.tab === 'components' && state.slot) query.set('slot', state.slot);
     if (state.sort && state.sort !== 'new') query.set('sort', state.sort);
     if (state.page && state.page !== '1') query.set('page', state.page);
     const text = query.toString();
     return text ? '?' + text : '/';
 };
+
+// ---------- 小零件 ----------
 
 // 提示块：读取中、空的、出错的、办成了。children 是说明与按钮。
 function box(kind, title, ...children) {
@@ -38,26 +77,82 @@ function box(kind, title, ...children) {
 
 const byline = item => [item.author, `第 ${item.version} 版`, `${item.nodes} 个节点`, `下载 ${number(item.downloads)}`, `更新于 ${when(item.updated)}`].join(' · ');
 
-// 这一支挂在哪些时代：名字后面括号里是这一时代的节点数（只有一个时不写）。
-const where = spread => spread.eras
-    .map(([era, count]) => eraName(contract, era) + (count > 1 ? `（${count} 个）` : ''))
-    .join('、');
+// ---------- 列表 ----------
 
-function open(id) {
-    stepped = true;
-    history.pushState({ list: location.search }, '', `?id=${id}`);
-    route();
+// 这一栏筛选用的小名：条件说明里写「只看……」。
+const DESIGNER_LABEL = id => designerOf(id)?.name ?? id;
+const narrowLabel = (designer, value) => (value ? slotName(designerOf(designer), value) : '');
+
+// 筛选的那几栏跟着栏走：分支按类别挑（分段的单选）；组件与设计从下拉里挑设计器，组件再挑部位。
+// 重画会换掉控件、丢了焦点：没换栏也没换设计器时只把选中的那一项对上，不重画。
+function renderPicks(state) {
+    const kept = slots.picks.dataset.tab;
+    if (state.tab === 'branches') {
+        if (kept === 'branches') {
+            for (const radio of slots.picks.querySelectorAll('input[name="kind"]')) radio.checked = radio.value === state.kind;
+            return;
+        }
+        slots.picks.dataset.tab = 'branches';
+        slots.picks.replaceChildren(h('fieldset', { class: 'field' }, h('legend', { text: '类别' }),
+            h('div', { class: 'segments' }, ...BRANCH_KINDS.map(([value, label]) =>
+                h('label', {}, h('input', { type: 'radio', name: 'kind', value, checked: value === state.kind }), h('span', { text: label }))))));
+        return;
+    }
+    // 组件再挑一处部位（舰装挑它所属的系统）；设计一件设计器就是一类，不再细分。
+    const picking = state.tab === 'components';
+    const choices = designer => (designer.id === 'ship'
+        ? ['power', 'weapon', 'armor', 'shield', 'device'].map(id => [id, slotName(designer, id)])
+        : designer.slots.map(slot => [slot.id, slot.name]));
+    const chosen = designerOf(state.designer);
+    const current = state.slot;
+    if (kept === state.tab && slots.picks.dataset.designer === state.designer) {
+        $('#designer').value = state.designer;
+        if (picking) $('#narrow').value = current;
+        return;
+    }
+    slots.picks.dataset.tab = state.tab;
+    slots.picks.dataset.designer = state.designer;
+    const option = ([value, label]) => h('option', { value, selected: value === current }, label);
+    const maker = h('select', { id: 'designer' },
+        h('option', { value: '', selected: !chosen }, '全部设计器'),
+        ...designers.designers.map(item => h('option', { value: item.id, selected: item.id === state.designer }, item.name)));
+    // 换了设计器，原先挑的部位多半不在它里面：清掉。
+    maker.addEventListener('change', () => go({ designer: maker.value, narrow: '' }));
+    const narrow = h('select', { id: 'narrow' },
+        h('option', { value: '', selected: !current }, '全部部位'),
+        ...(chosen ? choices(chosen).map(option)
+            : designers.designers.map(item => h('optgroup', { label: item.name }, ...choices(item).map(option)))));
+    // 原生的 replaceChildren 会把 null 写成文字：先滤掉空的。
+    slots.picks.replaceChildren(...[
+        h('div', { class: 'field' }, h('label', { for: 'designer', text: '设计器' }), maker),
+        picking ? h('div', { class: 'field' }, h('label', { for: 'narrow', text: '部位' }), narrow) : null,
+    ].filter(Boolean));
 }
 
-function card(item) {
-    const link = h('a', { href: `?id=${item.id}`, text: item.name });
-    // 普通点击就地打开，地址栏里能后退；别的按键与手势照常当链接走。
+function markTabs(tab) {
+    for (const link of document.querySelectorAll('#kinds a')) {
+        if (link.dataset.tab === tab) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+    }
+}
+
+// 普通点击就地打开，地址栏里能后退；别的按键与手势照常当链接走。
+function openThrough(link, target) {
     link.addEventListener('click', event => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
         event.preventDefault();
-        open(item.id);
+        open(target);
     });
-    return h('li', {}, h('article', { class: 'branch' },
+}
+
+// 分支：一段文字，右边一张枝形图；带封面的在左边多一张图。
+function card(item) {
+    const link = h('a', { href: `?id=${item.id}`, text: item.name });
+    openThrough(link, { table: 'branches', id: item.id });
+    const cover = item.cover ? h('a', { class: 'branch-cover', href: `?id=${item.id}`, tabindex: '-1', 'aria-hidden': 'true' },
+        h('img', { src: item.cover.thumb, alt: '', width: 640, height: 360, loading: 'lazy', decoding: 'async' })) : null;
+    return h('li', {}, h('article', { class: 'branch' + (cover ? ' has-cover' : '') },
+        cover,
         h('div', { class: 'branch-main' },
             h('div', { class: 'branch-head' }, h('h2', { class: 'branch-name' }, link), h('span', { class: 'kind kind-' + item.kind, text: KIND_NAMES[item.kind] ?? item.kind })),
             h('p', { class: 'byline', text: byline(item) }),
@@ -70,67 +165,102 @@ function card(item) {
     ));
 }
 
-// 表单上选中的类别。给单选组设「空值」选不中「全部」那一项（浏览器就是这么规定的），所以一个个比。
-const picked = () => form.querySelector('input[name="kind"]:checked')?.value ?? '';
-const pick = value => {
-    for (const radio of form.querySelectorAll('input[name="kind"]')) radio.checked = radio.value === value;
-};
+// 组件与设计：上面一张图（封面，或者一件线描的记号），下面名字、类别与简介。整张卡就是进详情的链接。
+// 舰装（舰船设计器的组件）画的记号是一件设备，不是一整条船；组件写它用的部位，设计只写它所属的设计器。
+function workCard(item, tab) {
+    const designer = designerOf(item.designer);
+    const link = h('a', { class: 'work', href: `/?${SHELVES[tab].key}=${item.id}` });
+    openThrough(link, { table: tab, id: item.id });
+    const mark = tab === 'components' ? (item.designer === 'ship' ? 'device' : item.designer) : item.designer;
+    const category = tab === 'components' ? slotName(designer, item.category) : '';
+    link.append(
+        art({ cover: item.cover, mark }),
+        h('div', { class: 'work-body' },
+            h('h2', { class: 'work-name', text: item.name }),
+            h('div', { class: 'work-marks' },
+                h('span', { class: 'kind mark-' + item.designer, text: designer?.name ?? item.designer }),
+                category && category !== (designer?.name ?? item.designer) ? h('span', { class: 'badge', text: category }) : null),
+            h('p', { class: 'byline', text: [item.author, `第 ${item.version} 版`, `下载 ${number(item.downloads)}`].join(' · ') }),
+            item.summary ? h('p', { class: 'work-summary', text: item.summary }) : null,
+        ),
+    );
+    return h('li', {}, link);
+}
 
 async function showList(state) {
     const mine = ++ticket;
+    const label = SHELVES[state.tab].label;
+    listing = state;
+    markTabs(state.tab);
+    // 筛选栏要是被重画，焦点还回原先的那个控件上：用键盘挑选项的人不至于每挑一回就丢开。
+    const held = slots.picks.contains(document.activeElement) ? document.activeElement.id : '';
+    renderPicks(state);
+    if (held && document.activeElement !== $('#' + held)) $('#' + held)?.focus();
     // 表单填成地址栏里的样子：从详情退回来时条件还在。
     form.elements.q.value = state.q;
-    pick(state.kind);
     form.elements.sort.value = state.sort;
-    if (!slots.branches.children.length && !slots.state.children.length) slots.state.replaceChildren(box('loading', '正在读取分支…'));
-    slots.branches.setAttribute('aria-busy', 'true');
+    form.elements.q.placeholder = { branches: '名字、作者、节点、解锁出来的东西', components: '名字、作者、设计器、部位', designs: '名字、作者、题目、样式' }[state.tab];
+    // 换了一栏：旧的清单先撤下来，免得读取的时候两样东西叠在一起。
+    const switched = slots.items.dataset.tab !== state.tab;
+    if (switched) {
+        slots.items.replaceChildren();
+        slots.items.className = state.tab === 'branches' ? 'branches' : 'works';
+        slots.items.dataset.tab = state.tab;
+    }
+    if (switched || (!slots.items.children.length && !slots.state.children.length)) slots.state.replaceChildren(box('loading', `正在读取${label}…`));
+    slots.items.setAttribute('aria-busy', 'true');
     let page;
     try {
         const query = new URLSearchParams({ sort: state.sort, page: state.page });
         if (state.q) query.set('q', state.q);
         if (state.kind) query.set('kind', state.kind);
-        page = await api('/api/branches?' + query);
+        if (state.designer) query.set('designer', state.designer);
+        if (state.slot) query.set('slot', state.slot);
+        page = await api(`/api/${state.tab}?` + query);
     } catch (error) {
         if (mine !== ticket) return;
-        slots.branches.setAttribute('aria-busy', 'false');
+        slots.items.setAttribute('aria-busy', 'false');
         slots.count.textContent = '';
-        slots.state.replaceChildren(box('error', '分支列表没有读出来',
+        slots.state.replaceChildren(box('error', `${label}列表没有读出来`,
             h('p', { text: error.message }),
             h('button', { class: 'button', type: 'button', onclick: () => showList(state) }, icon('refresh'), '再试一次')));
         return;
     }
     if (mine !== ticket) return;
-    slots.branches.setAttribute('aria-busy', 'false');
+    slots.items.setAttribute('aria-busy', 'false');
     slots.pager.replaceChildren();
-    document.title = '创意工坊 · 进化长征';
+    document.title = state.tab === 'branches' ? '创意工坊 · 进化长征' : `${label} · 创意工坊 · 进化长征`;
 
-    // 空的两种：工坊里还什么都没有；这个条件下没有东西。
+    // 条件怎么说：搜的是哪个词、只看哪一类。
+    const narrow = state.tab === 'components' ? narrowLabel(state.designer, state.slot) : '';
+    const said = [`找到 ${page.total} ${SHELVES[state.tab].unit}${label}`];
+    if (state.q) said.push(`搜的是「${state.q}」`);
+    if (state.kind) said.push(`只看${KIND_NAMES[state.kind]}`);
+    if (state.designer) said.push(`只看${DESIGNER_LABEL(state.designer)}`);
+    if (narrow) said.push(`只看「${narrow}」`);
+
+    // 空的三种：这一栏还什么都没有；没搜到；这个条件下没有东西。
     if (!page.items.length) {
         slots.count.textContent = '';
-        slots.branches.replaceChildren();
-        const clear = h('button', { class: 'button', type: 'button', onclick: () => { form.elements.q.value = ''; pick(''); go(); } }, '清空条件');
+        slots.items.replaceChildren();
+        const clear = h('button', { class: 'button', type: 'button', onclick: () => { form.elements.q.value = ''; go({ kind: '', designer: '', narrow: '' }); } }, '清空条件');
+        const filtered = state.kind || state.designer || narrow;
         if (state.q) {
             slots.state.replaceChildren(box('', `没有搜到「${state.q}」`,
-                h('p', { text: state.kind ? `现在只看${KIND_NAMES[state.kind]}。把类别放宽到「全部」，或者换个词。` : '换个词，或者把类别放宽到「全部」。搜索也搜作者、节点的名字、别名与解锁出来的东西。' }),
-                state.kind ? h('p', { text: '搜索也搜作者、节点的名字、别名与解锁出来的东西。' }) : null,
-                clear));
-        } else if (state.kind) {
-            slots.state.replaceChildren(box('', `还没有${KIND_NAMES[state.kind]}类的分支`,
-                h('p', { text: '别的类别里有东西：把类别放宽到「全部」。' }), clear));
+                h('p', { text: (filtered ? '把条件放宽到「全部」，或者换个词。' : '换个词。') + NOTES[state.tab].hint }), clear));
+        } else if (filtered) {
+            slots.state.replaceChildren(box('', `这个条件下还没有${label}`, h('p', { text: '把类别放宽到「全部」，别的类别里有东西。' }), clear));
         } else {
-            slots.state.replaceChildren(box('', '工坊里还没有分支',
-                h('p', { text: '头一支可以是你的：在编辑器里写几个节点，传上来。' }),
-                h('a', { class: 'button button-primary', href: '/editor' }, icon('upload'), '写一支分支')));
+            // 工坊里这一栏还什么都没有：分支能在这儿写，组件与设计要在插件的设计器里做。
+            slots.state.replaceChildren(box('', `工坊里还没有${label}`,
+                h('p', { text: NOTES[state.tab].empty }),
+                state.tab === 'branches' ? h('a', { class: 'button button-primary', href: '/editor' }, icon('upload'), '写一支分支') : null));
         }
         return;
     }
     slots.state.replaceChildren();
-
-    const said = [`找到 ${page.total} 支分支`];
-    if (state.q) said.push(`搜的是「${state.q}」`);
-    if (state.kind) said.push(`只看${KIND_NAMES[state.kind]}`);
     slots.count.textContent = said.join('，') + '。';
-    slots.branches.replaceChildren(...page.items.map(card));
+    slots.items.replaceChildren(...page.items.map(item => (state.tab === 'branches' ? card(item) : workCard(item, state.tab))));
 
     if (page.pages > 1) {
         const turn = to => () => {
@@ -146,144 +276,47 @@ async function showList(state) {
     }
 }
 
-function go() {
-    const state = { q: form.elements.q.value.trim(), kind: picked(), sort: form.elements.sort.value, page: '1' };
+// 照着表单上现在填的重找一遍。patch 是要改的条件。换栏、搜索、排序、挑类别都走这里，栏目不动。
+function go(patch = {}) {
+    const kind = form.querySelector('input[name="kind"]:checked')?.value ?? '';
+    const next = { tab: listing?.tab ?? 'branches', kind, designer: $('#designer')?.value ?? '', narrow: $('#narrow')?.value ?? '', ...patch };
+    const state = {
+        tab: next.tab, q: form.elements.q.value.trim(), sort: form.elements.sort.value, page: '1',
+        kind: next.tab === 'branches' ? next.kind : '', designer: next.tab === 'branches' ? '' : next.designer,
+        slot: next.tab === 'components' ? next.narrow : '',
+    };
     history.replaceState(history.state, '', listUrl(state));
     void showList(state);
 }
 
 // ---------- 详情 ----------
 
-const effectText = effects => Object.entries(effects ?? {}).map(([name, value]) => {
-    const term = contract.terms.find(item => item.name === name);
-    return `${name} ${Number(value) >= 0 ? '+' : ''}${value}${term?.kind === '百分比' ? '%' : ''}`;
-}).join('、');
-
-// 前置里的一个编号：分支里的节点写它的名字，树上原有的节点也写名字，后面都跟着编号。
-const reference = (pkg, id) => {
-    const own = pkg.nodes.find(node => node.id === id);
-    return `${own?.name ?? nodeName(contract, id)}〔${id}〕`;
-};
-
-function nodeItem(node, pkg) {
-    const needs = node.requires.length
-        ? node.requires.map(group => group.map(id => reference(pkg, id)).join(' 或 ')).join('，并且 ')
-        : '没有前置';
-    const next = pkg.nodes.filter(other => other.requires.some(group => group.includes(node.id)));
-    const cost = node.type === 'part' ? `进化点 ${number(node.cost)}` : `研究量 ${number(node.cost)}`;
-    return h('li', { class: 'node', id: 'node-' + node.id },
-        h('div', { class: 'node-head' },
-            h('span', { class: 'kind kind-' + node.type, text: KIND_NAMES[node.type] }),
-            h('h3', { text: node.name }),
-            h('code', { text: node.id, title: '这支分支里的编号' })),
-        node.aliases?.length ? h('p', { class: 'meta', text: '别名：' + node.aliases.join('、') }) : null,
-        h('p', { class: 'meta', text: [eraName(contract, node.era), node.subtype, laneName(contract, node.lane), cost].filter(Boolean).join(' · ') }),
-        h('p', { class: 'node-summary', text: node.summary }),
-        h('p', { class: 'meta', text: '前置：' + needs }),
-        h('p', { class: 'meta', text: '效果：' + (effectText(node.effects) || '没有数值效果') }),
-        node.entry ? h('p', { class: 'rich node-entry', text: node.entry }) : null,
-        node.unlock?.length ? h('div', { class: 'unlock' },
-            h('p', { class: 'meta', text: '解锁出来的东西' }),
-            h('dl', { class: 'things' }, node.unlock.flatMap(thing => [
-                h('dt', {}, thing.name, thing.aliases?.length ? h('span', { class: 'meta', text: '（又叫 ' + thing.aliases.join('、') + '）' }) : null),
-                h('dd', { class: 'rich', text: thing.text }),
-            ])),
-        ) : null,
-        next.length ? h('p', { class: 'meta', text: '后继：' + next.map(item => item.name).join('、') }) : null,
-    );
-}
-
-function detail({ branch, pkg }) {
-    const made = String(pkg.meta.contract ?? '');
-    const download = h('button', { class: 'button button-primary', type: 'button', onclick: () => saveFile(branch.name, pkg) }, icon('download'), '下载分支文件');
-    const complain = h('button', { class: 'button', type: 'button', onclick: () => openReport(branch.id, complain) }, icon('flag'), '举报');
-    const madeFor = made === contract.build
-        ? `照着现在这棵树写的（目录版本 ${contract.build}）。`
-        : made
-            ? `照着另一版树写的（目录版本 ${made}）：个别前置或词条可能对不上，启用时插件会再核对一遍。`
-            : '没有记是对着哪一版树写的：启用时插件会核对一遍。';
-    const back = history.state?.list;
-    // 编号：作者回来给这一支传新版本时要填的一串。旁边一枚复制；浏览器不让复制就把编号选中，让人自己按 Ctrl+C。
-    const code = h('code', { text: branch.id });
-    const copy = h('button', { class: 'button button-sm button-quiet', type: 'button', onclick: async event => {
-        const self = event.currentTarget;
-        const done = await copyText(branch.id);
-        if (!done) {
-            const range = document.createRange();
-            range.selectNodeContents(code);
-            const chosen = window.getSelection();
-            chosen.removeAllRanges();
-            chosen.addRange(range);
-        }
-        self.replaceChildren(h('span', { html: icon(done ? 'check' : 'copy') }), done ? '编号已复制' : '已经选中，按 Ctrl+C');
-    } }, h('span', { html: icon('copy') }), '复制编号');
-    return h('div', { class: 'detail' },
-        h('a', { class: 'back', href: typeof back === 'string' ? back : '/' }, h('span', { html: icon('back') }), '返回列表'),
-        h('div', { class: 'detail-head' },
-            h('div', { class: 'detail-title' }, h('h1', { text: branch.name }), h('span', { class: 'kind kind-' + branch.kind, text: KIND_NAMES[branch.kind] ?? branch.kind })),
-            h('p', { class: 'byline', text: `${branch.author} · 第 ${branch.version} 版 · ${branch.nodes} 个节点 · 下载 ${number(branch.downloads)} · 更新于 ${when(branch.updated)}` }),
-            h('p', { class: 'meta detail-id' }, '编号 ', code, copy),
-            h('p', { class: 'detail-summary', text: branch.summary }),
-            pkg.meta.description ? h('div', { class: 'rich detail-description', text: pkg.meta.description }) : null,
-            h('div', { class: 'row detail-actions' }, download, complain),
-        ),
-        h('div', { class: 'detail-notice', role: 'status', 'aria-live': 'polite' }),
-        h('div', { class: 'detail-grid' },
-            h('div', { class: 'detail-main' },
-                h('section', { class: 'section', 'aria-labelledby': 'nodes-title' },
-                    h('h2', { id: 'nodes-title', class: 'section-title' }, '节点', h('small', { text: `${pkg.nodes.length} 个` })),
-                    h('ol', { class: 'nodes' }, ...pkg.nodes.map(node => nodeItem(node, pkg))),
-                ),
-                pkg.lore?.length ? h('section', { class: 'section', 'aria-labelledby': 'lore-title' },
-                    h('h2', { id: 'lore-title', class: 'section-title' }, '自带的条目', h('small', { text: `${pkg.lore.length} 条` })),
-                    h('p', { class: 'note', text: '叙事写到触发的词时，这一条会被带进去。' }),
-                    h('dl', { class: 'things lore' }, pkg.lore.flatMap(item => [
-                        h('dt', {}, '写到 ', h('span', { class: 'tag', text: item.keys.join('、') }), ' 时'),
-                        h('dd', { class: 'rich', text: item.text }),
-                    ])),
-                ) : null,
-            ),
-            h('aside', { class: 'detail-side', 'aria-label': '这一支长在哪、怎么用' },
-                h('section', { class: 'panel' },
-                    h('h2', { class: 'panel-title' }, '长在树的哪一段'),
-                    h('div', { class: 'panel-twig', html: twig(branch.spread, contract, { width: 280, labels: true }) }),
-                    h('p', { class: 'meta', text: '挂在 ' + where(branch.spread) }),
-                    h('p', { class: 'meta', text: madeFor }),
-                ),
-                h('section', { class: 'panel' },
-                    h('h2', { class: 'panel-title' }, '怎么启用到一局里'),
-                    h('ol', { class: 'steps' },
-                        h('li', { text: '在酒馆里打开「进化科研台」，题头上切到创意工坊。' }),
-                        h('li', { text: `搜「${branch.name}」，点「启用到这一局」。` }),
-                        h('li', { text: '分支的节点会出现在时代盘上，它的档案与详解会写进这一局的知识书。' }),
-                    ),
-                    h('p', { class: 'note', text: '连不上工坊的时候，也可以下载分支文件，在创意工坊里点「从文件启用」。' }),
-                ),
-            ),
-        ),
-    );
-}
-
-async function showDetail(id) {
+async function showDetail({ table, id }) {
     const mine = ++ticket;
+    const { unit, label } = SHELVES[table];
     document.title = '正在读取 · 创意工坊';
-    view.detail.replaceChildren(box('loading', '正在读取这一支分支…'));
+    view.detail.replaceChildren(box('loading', `正在读取这${unit}${label}…`));
     let data;
     try {
-        data = await api('/api/branches/' + encodeURIComponent(id));
+        data = await api(`/api/${table}/` + encodeURIComponent(id));
     } catch (error) {
         if (mine !== ticket) return;
-        document.title = '没有这一支 · 创意工坊';
-        view.detail.replaceChildren(box('error', '这一支分支读不出来'),
+        document.title = `没有这${unit}${label} · 创意工坊`;
+        view.detail.replaceChildren(box('error', `这${unit}${label}读不出来`),
             h('p', { text: error.message }),
-            h('a', { class: 'button', href: '/' }, '回到分支列表'));
+            h('a', { class: 'button', href: table === 'branches' ? '/' : `/?tab=${table}` }, `回到${label}列表`));
         return;
     }
     if (mine !== ticket) return;
-    document.title = `${data.branch.name} · 创意工坊`;
-    view.detail.replaceChildren(detail(data));
+    const item = data.branch ?? data.item;
+    document.title = `${item.name} · 创意工坊`;
+    const ext = table === 'branches' ? 'branch' : table.slice(0, -1);
+    const back = typeof history.state?.list === 'string' ? history.state.list : table === 'branches' ? '/' : `/?tab=${table}`;
+    const download = h('button', { class: 'button button-primary', type: 'button', onclick: () => saveFile(item.name, data.pkg, ext) }, icon('download'), `下载${label}文件`);
+    const complain = h('button', { class: 'button', type: 'button', onclick: () => openReport(table, item.id, complain) }, icon('flag'), '举报');
+    view.detail.replaceChildren(table === 'branches' ? branchDetail(data, [download, complain], back) : workDetail(ext, data, [download, complain], back));
     slots.notice = view.detail.querySelector('.detail-notice');
-    // 站内点进来的：把视线挪到这一支的名字上。
+    // 站内点进来的：把视线挪到它的名字上。
     if (stepped) {
         const title = view.detail.querySelector('h1');
         title.setAttribute('tabindex', '-1');
@@ -292,20 +325,27 @@ async function showDetail(id) {
     stepped = false;
 }
 
+function open(target) {
+    stepped = true;
+    history.pushState({ list: location.search }, '', `/?${SHELVES[target.table].key}=${encodeURIComponent(target.id)}`);
+    route();
+}
+
 function route() {
-    const query = new URLSearchParams(location.search);
-    const id = query.get('id');
-    view.list.hidden = Boolean(id);
-    view.detail.hidden = !id;
-    if (id) return showDetail(id);
-    return showList({ q: query.get('q') ?? '', kind: query.get('kind') ?? '', sort: query.get('sort') ?? 'new', page: query.get('page') ?? '1' });
+    const now = read();
+    view.list.hidden = Boolean(now.detail);
+    view.detail.hidden = !now.detail;
+    if (now.detail) return showDetail(now.detail);
+    stepped = false;
+    return showList(now.list);
 }
 
 // ---------- 举报 ----------
 
-function openReport(id, button) {
-    report.id = id;
+function openReport(table, id, button) {
+    report.target = { table, id };
     report.button = button;
+    report.title.textContent = `举报这${SHELVES[table].unit}${SHELVES[table].label}`;
     report.text.value = '';
     report.error.textContent = '';
     report.text.removeAttribute('aria-invalid');
@@ -331,10 +371,11 @@ report.form.addEventListener('submit', async event => {
         return report.text.focus();
     }
     if (!checkReport()) return report.text.focus();
+    const { table, id } = report.target;
     report.submit.disabled = true;
     report.text.disabled = true;
     try {
-        await api(`/api/branches/${encodeURIComponent(report.id)}/report`, { method: 'POST', body: { text: report.text.value } });
+        await api(`/api/${table}/${encodeURIComponent(id)}/report`, { method: 'POST', body: { text: report.text.value } });
     } catch (error) {
         report.error.textContent = error.message;
         report.text.disabled = false;
@@ -355,7 +396,7 @@ report.dialog.addEventListener('close', () => {
     report.text.removeAttribute('aria-invalid');
     report.error.textContent = '';
     if (report.dialog.returnValue === 'sent') {
-        slots.notice?.replaceChildren(box('ok', '举报收到了', h('p', { text: '管理员会来看这一支。' })));
+        slots.notice?.replaceChildren(box('ok', '举报收到了', h('p', { text: '管理员会来看。' })));
         if (report.button) {
             report.button.disabled = true;
             report.button.replaceChildren(h('span', { html: icon('check') }), '已经举报过');
@@ -371,15 +412,28 @@ form.addEventListener('submit', event => {
     event.preventDefault();
     go();
 });
-// 类别与排序一改就重找；搜索框等手停下来再找（见下）。
+// 类别与排序一改就重找；搜索框等手停下来再找（见下）。设计器那一个下拉自己管自己（换了要把部位清掉）。
 form.addEventListener('change', event => {
-    if (event.target !== form.elements.q) go();
+    if (event.target !== form.elements.q && event.target.id !== 'designer') go();
 });
 let typing;
 form.elements.q.addEventListener('input', () => {
     clearTimeout(typing);
     typing = setTimeout(go, 300);
 });
+
+// 换一栏：也是就地换，地址栏里能后退。
+for (const link of document.querySelectorAll('#kinds a')) {
+    link.addEventListener('click', event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+        event.preventDefault();
+        const tab = event.currentTarget.dataset.tab;
+        history.pushState(history.state, '', listUrl({ tab, q: form.elements.q.value.trim(), sort: form.elements.sort.value, page: '1' }));
+        route();
+        if (!view.list.hidden) $('#main').focus();
+    });
+}
+
 window.addEventListener('popstate', () => {
     stepped = true;
     route();

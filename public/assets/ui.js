@@ -1,6 +1,12 @@
 // 三个页面共用的小零件：搭元素、格式化、图标、枝形图。
 
 export const KIND_NAMES = { tech: '科技', part: '进化部件', thought: '思想', mixed: '混合' };
+// 工坊里的三样东西：地址栏里的那一段（也是接口路径的最后一段）、单篇详情时地址栏里的名字、量词。
+export const SHELVES = {
+    branches: { one: 'branch', key: 'id', unit: '支', label: '分支' },
+    components: { one: 'component', key: 'component', unit: '件', label: '组件' },
+    designs: { one: 'design', key: 'design', unit: '件', label: '设计' },
+};
 // 五幕在故事里的先后：枝形图的底线按这个次序排。飞升不能挂东西，只留一个刻度。
 const ACT_ORDER = ['germination', 'prehistory', 'civilization', 'wasteland', 'stars', 'ascension'];
 
@@ -62,6 +68,8 @@ const PATHS = {
     refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>',
     pin: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.5"/>',
     lock: '<rect x="5.5" y="10.5" width="13" height="9.5" rx="1.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+    image: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 15.5l5-5 4.5 4.5 3-3 4.5 4.5"/><circle cx="9" cy="9.5" r="1.5"/>',
+    pen: '<path d="M4 20l4.5-1L20 7.5a2.1 2.1 0 0 0-3-3L5.5 16z"/><path d="M14.5 7l3 3"/>',
 };
 
 export const escapeHtml = text => String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);

@@ -2,6 +2,7 @@
 //
 // 规矩（functions/_lib/service.mjs）与接口（functions/_lib/http.mjs）都在这里测：
 // 数据库换成 node:sqlite 上搭的 D1 接口，时间与随机数由测试给定，请求用真的 Request。
+// 这一份测的是分支那一套与三样共用的规矩（限流、举报、管理、接口的边角）；组件、设计与封面在 works.test.mjs。
 // 分支的校验用的是与插件同一份源码（见头一项），这里只测工坊自己的规矩。
 
 import test from 'node:test';
@@ -9,76 +10,35 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 
 import { createD1 } from './support/d1.mjs';
-import { contractModule } from '../tools/contract-module.mjs';
+import { ADMIN, DAY, HOUR, KEY, OTHER_KEY, branch, mixed, refuses, sha256, workshop } from './support/shop.mjs';
+import { jsonModule } from '../tools/json-module.mjs';
 import contract from '../functions/_lib/contract.js';
 import { checkBranch } from '../functions/_lib/branch.js';
 import { MAX_BRANCHES, PAGE_SIZE, Refused, createService, packageOf } from '../functions/_lib/service.mjs';
-import { handle } from '../functions/_lib/http.mjs';
 
-const KEY = 'a'.repeat(48);
-const OTHER_KEY = 'b'.repeat(48);
-const ADMIN = 'manage-it-1';
-const HOUR = 60 * 60 * 1000;
-const DAY = 24 * HOUR;
-const sha256 = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-
-// 一支合格的科技分支。extra 改名字之类，免得几支之间重名。
-const branch = (name, extra = {}) => ({
-    format: 'jinhua-branch', schema: 1,
-    meta: { name, summary: '一句话简介。', author: '某作者', ...extra.meta },
-    nodes: [{ id: 'kiln', name: '试用窑', type: 'tech', era: 'settled', lane: 'TECH', cost: 300, requires: [], effects: { 生产力: '小' }, summary: '烧得更匀。', ...extra.node }],
-});
-// 三类各一个节点，带别名、自定义的档案正文、解锁出来的东西与自带条目：搜得到的东西才齐全。
-const mixed = {
-    format: 'jinhua-branch', schema: 1,
-    meta: { name: '河阳杂支', summary: '一局里长出来的几样。', author: '河阳', description: '第一段说明。', contract: contract.build },
-    lore: [{ keys: ['河阳驿路'], text: '驿路穿城而过。' }],
-    nodes: [
-        { id: 'relay', name: '八百里驿', type: 'tech', era: 'settled', lane: 'TECH', cost: 600, requires: [], effects: { 生产力: '小' }, summary: '隔八十里一驿。',
-            unlock: [{ name: '驿券', aliases: ['递信券'], text: '盖了印的递信凭证。' }] },
-        { id: 'ear', name: '冬绒耳', type: 'part', era: 'settled', lane: 'SPECIES', cost: 30, requires: [['bio_ear_3']], effects: { 感知: '小' }, summary: '耳廓里长出一层绒。', aliases: ['绒耳'] },
-        { id: 'council', name: '火塘议事', type: 'thought', subtype: '制度', era: 'settled', lane: 'CIVIC', cost: 525, requires: [], effects: { 稳定: '小' }, summary: '大事在火塘边议定。', entry: '两族为水源争执之后，定下这条规矩。' },
-    ],
-};
-
-// 现搭一个工坊：内存里的数据库、由测试拨的钟、固定种子的随机数。
-async function workshop({ admin = ADMIN } = {}) {
-    const db = await createD1(new URL('../schema.sql', import.meta.url));
-    let clock = 1_800_000_000_000;
-    const service = createService({ db, contract, now: () => clock, random: () => 1, salt: admin });
-    const call = (method, path, { body, headers = {}, ip = '203.0.113.7' } = {}) => handle(new Request('https://shop.example' + path, {
-        method,
-        headers: { 'CF-Connecting-IP': ip, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
-        body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
-    }), { DB: db, ADMIN_KEY: admin }, service);
-    // 回来的是状态码与正文；要看应答头用 head。
-    const json = async (...args) => {
-        const response = await call(...args);
-        return { status: response.status, body: response.status === 204 ? null : await response.json() };
-    };
-    const head = async (...args) => (await call(...args)).headers;
-    const upload = async (pkg, { key = KEY, id, ip } = {}) =>
-        json('POST', '/api/branches', { body: { pkg, ...(id ? { id } : {}) }, headers: { 'X-Author-Key': key }, ip });
-    return { db, service, call, json, head, upload, tick: ms => { clock += ms; } };
-}
-
-const refuses = (status, message) => error => error instanceof Refused && error.status === status && error.message === message;
-
-test('与插件是同一份：分支的校验与契约逐字相同', t => {
+test('与插件是同一份：两份校验、契约与两份索引逐字相同', t => {
     const read = path => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-    const copies = ['../functions/_lib/branch.js', '../public/lib/branch.js'];
-    const deals = ['../functions/_lib/contract.js', '../public/lib/contract.js'];
     const plugin = new URL('../../06-插件源码/', import.meta.url);
+    // 插件里的源文件 → 包成模块与否 → 工坊里的几份（先服务端，再网页）。
+    const same = [
+        ['branch.mjs', false, ['../functions/_lib/branch.js', '../public/lib/branch.js']],
+        ['design.mjs', false, ['../functions/_lib/design.js', '../public/lib/design.js']],
+        ['data/contract.json', true, ['../functions/_lib/contract.js', '../public/lib/contract.js']],
+        ['data/designers.json', true, ['../functions/_lib/designers.js', '../public/lib/designers.js']],
+        ['data/ship-index.json', true, ['../functions/_lib/ship-index.js', '../public/lib/ship-index.js']],
+    ];
     if (existsSync(plugin)) {
-        const source = readFileSync(new URL('branch.mjs', plugin), 'utf8').replace(/\r\n/g, '\n');
-        for (const mine of copies) assert.equal(read(mine), source, mine + ' 与插件里的 branch.mjs 不一样了：跑 npm run sync');
-        const made = contractModule(readFileSync(new URL('data/contract.json', plugin), 'utf8').replace(/\r\n/g, '\n'));
-        for (const mine of deals) assert.equal(read(mine), made, mine + ' 与插件里的契约不一样了：跑 npm run sync');
+        for (const [source, packed, mine] of same) {
+            const raw = readFileSync(new URL(source, plugin), 'utf8').replace(/\r\n/g, '\n');
+            const expected = packed ? jsonModule(raw, source) : raw;
+            for (const path of mine) assert.equal(read(path), expected, path + ' 与插件里的 ' + source + ' 不一样了：跑 npm run sync');
+        }
     } else {
-        // 单独拷下来自己搭的工坊旁边没有插件的源码：生成件已经带着，只钉住服务端与网页那两份彼此相同。
-        t.diagnostic('旁边没有 06-插件源码：只核对工坊自己的两份彼此相同。');
-        assert.equal(read(copies[0]), read(copies[1]));
-        assert.equal(read(deals[0]), read(deals[1]));
+        // 单独拷下来自己搭的工坊旁边没有插件的源码：生成件已经带着，只钉住服务端与网页那几份彼此相同。
+        t.diagnostic('旁边没有 06-插件源码：只核对工坊自己的几份彼此相同。');
+        for (const name of ['branch', 'design', 'contract', 'designers', 'ship-index']) {
+            assert.equal(read(`../functions/_lib/${name}.js`), read(`../public/lib/${name}.js`), name);
+        }
     }
     assert.equal(contract.format, 'jinhua-contract');
     assert.ok(contract.eras.length > 20 && Object.keys(contract.nodes).length > 900 && contract.reserved.length > 2000);
@@ -117,7 +77,7 @@ test('上传：头一回记下编号，往后凭密钥传新版本', async () =>
     const shop = await workshop();
     // 不带密钥、密钥不成样子的不收。
     assert.deepEqual(await shop.upload(branch('试用分支'), { key: '' }),
-        { status: 401, body: { error: '要带作者密钥：48 位的字母数字。头一回上传时记下它，往后改这一支、撤下它都要它。' } });
+        { status: 401, body: { error: '要带作者密钥：48 位的字母数字。头一回上传时记下它，往后改这一件、撤下它都要它。' } });
     assert.equal((await shop.upload(branch('试用分支'), { key: 'short' })).status, 401);
     assert.equal((await shop.upload(branch('试用分支'), { key: KEY.toUpperCase() })).status, 401);
     // 不合格的拒收，逐条的毛病带回去。
@@ -180,7 +140,7 @@ test('列表：类别、排序、分页；搜索连节点名、别名、解锁�
     assert.deepEqual([all.body.total, all.body.page, all.body.pages, all.body.page_size], [4, 1, 1, PAGE_SIZE]);
     // 默认按最近更新排，后传的在前；一项里没有库里的内部字段。
     assert.deepEqual(all.body.items.map(item => item.name), ['全是部件', '第三支 Tech', '第二支', '河阳杂支']);
-    assert.deepEqual(Object.keys(all.body.items[0]).sort(), ['author', 'created', 'downloads', 'id', 'kind', 'name', 'nodes', 'size', 'spread', 'summary', 'updated', 'version']);
+    assert.deepEqual(Object.keys(all.body.items[0]).sort(), ['author', 'cover', 'created', 'downloads', 'id', 'kind', 'name', 'nodes', 'size', 'spread', 'summary', 'updated', 'version']);
     assert.equal(all.body.items[3].kind, 'mixed');
     // 长在哪一段：各时代的节点数按树上的先后，各幕的节点数与类型。
     assert.deepEqual(all.body.items[3].spread, { eras: [['settled', 3]], acts: { civilization: [3, ['part', 'tech', 'thought']] } });
@@ -232,7 +192,7 @@ test('列表：类别、排序、分页；搜索连节点名、别名、解锁�
     assert.deepEqual((await shop.json('GET', '/api/branches?q=没有的东西')).body, { items: [], page: 1, pages: 1, total: 0, page_size: PAGE_SIZE });
 });
 
-test('详情：取一次算下载一次；隐藏的与没有的都取不到', async () => {
+test('详情：取一次算下载一次，?count=0 的读法不算；隐藏的与没有的都取不到', async () => {
     const shop = await workshop();
     const made = (await shop.upload(branch('试用分支'))).body;
     const one = await shop.json('GET', '/api/branches/' + made.id);
@@ -241,6 +201,11 @@ test('详情：取一次算下载一次；隐藏的与没有的都取不到', as
     assert.equal(one.body.pkg.format, 'jinhua-branch');
     assert.equal(one.body.pkg.nodes[0].name, '试用窑');
     assert.equal((await shop.json('GET', '/api/branches/' + made.id)).body.branch.downloads, 2);
+    // 不算下载的读法：编辑器对着编号看这一支现在带着什么封面时用，读到的下载数还是原来的。
+    const peeked = await shop.json('GET', '/api/branches/' + made.id + '?count=0');
+    assert.deepEqual([peeked.status, peeked.body.branch.downloads, peeked.body.pkg.format], [200, 2, 'jinhua-branch']);
+    assert.equal((await shop.db.prepare('SELECT downloads FROM branches WHERE id = ?').bind(made.id).first()).downloads, 2);
+    assert.equal((await shop.json('GET', '/api/branches/000000000000?count=0')).status, 404);
     // 下载多了就排到前面去。
     assert.deepEqual((await shop.json('GET', '/api/branches?sort=downloads')).body.items.map(item => item.id), [made.id]);
     const none = await shop.json('GET', '/api/branches/000000000000');
@@ -303,14 +268,14 @@ test('过期的窗口顺手清掉：行数不会一直涨', async () => {
     const service = createService({ db, contract, now: () => clock, random: () => roll });
     const pkg = branch('试用分支');
     for (let at = 0; at < 3; at++) {
-        await service.upload({ pkg, key: KEY, ip: '203.0.113.7' });
+        await service.upload('branch', { pkg, key: KEY, ip: '203.0.113.7' });
         clock += 3 * DAY;
     }
     const count = async () => (await db.prepare('SELECT COUNT(*) AS total FROM buckets').first()).total;
     assert.equal(await count(), 6);
     // 换一个地址再传一回：地址换了，新的窗口照记；两天前的全清掉。
     roll = 0;
-    await service.upload({ pkg, key: KEY, ip: '203.0.113.8' });
+    await service.upload('branch', { pkg, key: KEY, ip: '203.0.113.8' });
     assert.equal(await count(), 2);
     assert.deepEqual((await db.prepare('SELECT name FROM buckets').all()).results.map(row => row.name.split(':')[0]), ['up', 'up']);
 });
@@ -424,7 +389,7 @@ test('管理：总览、隐藏与放开、删除、处理举报；隐藏的分�
     // 规矩这一层也会拒：带状态码与给玩家看的一句话。
     await assert.rejects(shop.service.admin.hide('000000000000', true), refuses(404, '工坊里没有这一支分支。'));
     await assert.rejects(shop.service.admin.detail('000000000000'), refuses(404, '工坊里没有这一支分支。'));
-    await assert.rejects(shop.service.upload({ pkg: {}, key: '' }), refuses(401, '要带作者密钥：48 位的字母数字。头一回上传时记下它，往后改这一支、撤下它都要它。'));
+    await assert.rejects(shop.service.upload('branch', { pkg: {}, key: '' }), refuses(401, '要带作者密钥：48 位的字母数字。头一回上传时记下它，往后改这一件、撤下它都要它。'));
 });
 
 test('装满了：工坊至多收 MAX_BRANCHES 支，给已有的传新版本不受限', async () => {
@@ -479,7 +444,7 @@ test('接口：跨域、契约、各处写错的请求、服务器出错', async
     assert.equal((await send('[1,2]')).body.error, '请求的正文要是一个对象。');
     assert.equal((await send('null')).status, 400);
     assert.equal((await send('')).body.error, '请求的正文不是一份写得完整的 JSON。');
-    assert.equal((await send({ pkg: { padding: 'x'.repeat(600000) } })).status, 413);
+    assert.equal((await send({ pkg: { padding: 'x'.repeat(1300000) } })).status, 413);
     // 正文里没有分支包：核对时说明白。
     assert.deepEqual(await send({}), { status: 400, body: { error: '这支分支有 1 处不合格，传不上来。', problems: ['这不是一支工坊分支：缺少格式标记。'] } });
     // id 只认文字；数字不当成编号，照新分支收。

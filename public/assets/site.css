@@ -1,5 +1,6 @@
 /* 进化长征 · 创意工坊 · 三个页面共用的样式
-   色彩与「进化科研台」插件同一路：墨蓝的底、一道芽绿的重点色、三类节点各有一种颜色（与时代盘的泳道同色）。 */
+   色彩与「进化科研台」插件同一路：墨蓝的底、一道芽绿的重点色、三类节点各有一种颜色（与时代盘的泳道同色）；
+   五件设计器各有一种记号色；没有封面的组件与设计画在一张蓝图的网格上。 */
 
 :root {
     color-scheme: dark;
@@ -18,6 +19,15 @@
     --kind-part: #f2a6c0;
     --kind-thought: #c8e79a;
     --kind-mixed: #cdbcf5;
+    --mark-species: #f2a6c0;
+    --mark-building: #81bdff;
+    --mark-festival: #f0c674;
+    --mark-megastructure: #cdbcf5;
+    --mark-ship: #8fd7d2;
+    --art: #0b131c;
+    --art-grid: rgba(232, 237, 242, 0.045);
+    --art-grid-strong: rgba(143, 224, 160, 0.1);
+    --art-line: rgba(143, 224, 160, 0.66);
     --radius: 12px;
     --font: "Segoe UI", system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
     --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", monospace;
@@ -496,7 +506,9 @@ input[type="checkbox"] {
     opacity: 0.6;
 }
 
+/* 记号：节点的一类、设计器的一件。颜色取 --mark，三类节点与五件设计器各设一个。 */
 .kind {
+    --mark: var(--kind-mixed);
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -505,28 +517,42 @@ input[type="checkbox"] {
     border-radius: 999px;
     font-size: 0.86rem;
     font-weight: 600;
-    color: var(--kind-mixed);
-    background: color-mix(in srgb, var(--kind-mixed) 13%, transparent);
-    border: 1px solid color-mix(in srgb, var(--kind-mixed) 45%, transparent);
+    color: var(--mark);
+    background: color-mix(in srgb, var(--mark) 13%, transparent);
+    border: 1px solid color-mix(in srgb, var(--mark) 45%, transparent);
     white-space: nowrap;
 }
 
 .kind-tech {
-    color: var(--kind-tech);
-    background: color-mix(in srgb, var(--kind-tech) 13%, transparent);
-    border-color: color-mix(in srgb, var(--kind-tech) 45%, transparent);
+    --mark: var(--kind-tech);
 }
 
 .kind-part {
-    color: var(--kind-part);
-    background: color-mix(in srgb, var(--kind-part) 13%, transparent);
-    border-color: color-mix(in srgb, var(--kind-part) 45%, transparent);
+    --mark: var(--kind-part);
 }
 
 .kind-thought {
-    color: var(--kind-thought);
-    background: color-mix(in srgb, var(--kind-thought) 13%, transparent);
-    border-color: color-mix(in srgb, var(--kind-thought) 45%, transparent);
+    --mark: var(--kind-thought);
+}
+
+.mark-species {
+    --mark: var(--mark-species);
+}
+
+.mark-building {
+    --mark: var(--mark-building);
+}
+
+.mark-festival {
+    --mark: var(--mark-festival);
+}
+
+.mark-megastructure {
+    --mark: var(--mark-megastructure);
+}
+
+.mark-ship {
+    --mark: var(--mark-ship);
 }
 
 .kinds {
@@ -909,6 +935,252 @@ dialog::backdrop {
     display: none;
 }
 
+/* ---------- 三栏的切换 ---------- */
+
+/* 分支、组件、设计各一栏：一排三格，当前的那一格抬起，左边一道芽绿。 */
+.kinds {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.kinds a {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 64px;
+    padding: 10px 14px 10px 18px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--muted);
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.kinds a small {
+    font-weight: 400;
+    font-size: 0.86rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.kinds a:hover {
+    color: var(--fg);
+    border-color: var(--border-strong);
+}
+
+.kinds a[aria-current="page"] {
+    color: var(--fg);
+    background: var(--raised);
+    border-color: var(--border-strong);
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* 窄屏上一格放不下一行说明：让它折成两行，不截字。 */
+@media (max-width: 480px) {
+    .kinds {
+        gap: 6px;
+    }
+
+    .kinds a {
+        padding: 10px 10px 10px 13px;
+    }
+
+    .kinds a small {
+        line-height: 1.5;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}
+
+/* ---------- 筛选栏里跟着栏走的那几格 ---------- */
+
+.picks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 16px;
+    min-width: 0;
+}
+
+.picks select {
+    min-width: 132px;
+}
+
+/* ---------- 蓝图画 ---------- */
+
+/* 组件与设计在卡片上画的东西：一张蓝图的网格底（细格 20、粗格 100），上面是封面，或一件线描的记号。 */
+.art {
+    position: relative;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    margin: 0;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background-color: var(--art);
+    background-image:
+        linear-gradient(var(--art-grid) 1px, transparent 1px),
+        linear-gradient(90deg, var(--art-grid) 1px, transparent 1px),
+        linear-gradient(var(--art-grid-strong) 1px, transparent 1px),
+        linear-gradient(90deg, var(--art-grid-strong) 1px, transparent 1px);
+    background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+    color: var(--art-line);
+}
+
+.art img {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.art-mark {
+    width: 44%;
+    max-width: 250px;
+    height: auto;
+}
+
+/* 详情页上面那张大图：照封面的 16:9 画，不裁图；最高到一屏的一半，宽跟着高度收。带一圈边。 */
+.art-large {
+    width: min(100%, calc(min(480px, 52vh) * 16 / 9));
+    margin-top: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.art-large .art-mark {
+    width: 22%;
+    max-width: 280px;
+}
+
+/* 没有封面的大图只是一个记号：收成一条横幅，不占满一幅封面的地方。 */
+.art-large.art-plain {
+    width: 100%;
+    height: 220px;
+    aspect-ratio: auto;
+}
+
+.art-large.art-plain .art-mark {
+    width: 104px;
+    max-width: none;
+}
+
+/* 大图与它的名字之间留出一口气。 */
+.art-large + .detail-head {
+    margin-top: 20px;
+}
+
+/* ---------- 组件与设计的卡片 ---------- */
+
+.works {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+    gap: 16px;
+}
+
+.work {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: inherit;
+    text-decoration: none;
+    transition: border-color 120ms ease;
+}
+
+.work .art {
+    border-bottom: 1px solid var(--border);
+}
+
+.work:hover {
+    border-color: var(--accent);
+}
+
+.work-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 16px 14px;
+    min-width: 0;
+}
+
+.work-name {
+    font-size: 1.05rem;
+    overflow-wrap: anywhere;
+}
+
+.work:hover .work-name {
+    text-decoration: underline;
+    text-decoration-color: var(--accent);
+}
+
+.work-marks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-block: 2px 4px;
+}
+
+.work-summary {
+    color: var(--muted);
+    font-size: 0.92rem;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+
+/* 带封面的分支：左边多一张图。 */
+.branch.has-cover {
+    grid-template-columns: 192px minmax(0, 1fr) 200px;
+    align-items: center;
+}
+
+.branch-cover {
+    display: block;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--art);
+}
+
+.branch-cover img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+@media (max-width: 900px) {
+    .branch.has-cover {
+        grid-template-columns: minmax(0, 1fr) 200px;
+    }
+
+    .branch-cover {
+        grid-column: 1 / -1;
+        width: 100%;
+    }
+}
+
+@media (max-width: 720px) {
+    .branch.has-cover {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 /* ---------- 详情 ---------- */
 
 .back {
@@ -1081,6 +1353,81 @@ dialog::backdrop {
     display: grid;
     gap: 6px;
     color: var(--muted);
+}
+
+/* 组件与设计的详情：几栏事实（左名字、右内容）、一行一件的清单。 */
+.section-note {
+    margin: -4px 0 12px;
+}
+
+.section .table-wrap {
+    margin-top: 4px;
+}
+
+.facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 6px 24px;
+    margin-top: 4px;
+}
+
+.facts dt {
+    color: var(--muted);
+    font-size: 0.92rem;
+}
+
+.facts dd {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+    .facts {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+    }
+
+    .facts dd {
+        margin-bottom: 8px;
+    }
+}
+
+/* 事实表里排头的那一列写着名字（部位、舰装）：不折行，只占名字那么宽，余下的都给内容。 */
+.table-wrap th[scope="row"] {
+    width: 1%;
+    color: var(--fg);
+    font-weight: 500;
+    white-space: nowrap;
+    padding-right: 2em;
+}
+
+.lines {
+    display: grid;
+    gap: 8px;
+}
+
+.lines li {
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    overflow-wrap: anywhere;
+}
+
+.lines .meta {
+    margin-top: 4px;
+}
+
+.line-title {
+    font-weight: 600;
+}
+
+.detail-side .panel + .panel {
+    margin-top: 16px;
+}
+
+.detail-side .steps + .note {
+    margin-top: 10px;
 }
 
 .dialog-actions {

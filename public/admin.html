@@ -15,7 +15,7 @@
         <div class="wrap">
             <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>创意工坊</span><small>进化长征</small></a>
             <nav class="site-nav" aria-label="站点导航">
-                <a href="/">分支列表</a>
+                <a href="/">工坊列表</a>
                 <a href="/editor">写一支分支</a>
                 <a href="/admin" aria-current="page">管理</a>
             </nav>
@@ -25,7 +25,7 @@
     <main id="main" class="wrap" tabindex="-1">
         <div class="admin-head">
             <h1>管理工坊</h1>
-            <p class="lede">看举报、隐藏或删除不合规矩的分支。管理密钥只留在这一页开着的时候，关掉标签页就忘掉。</p>
+            <p class="lede">看举报、读内容，隐藏或删除不合规矩的分支、组件与设计。管理密钥只留在这一页开着的时候，关掉标签页就忘掉。</p>
         </div>
 
         <section class="panel gate" id="gate" aria-labelledby="gate-title">
@@ -52,21 +52,22 @@
                 <div class="stack" id="reports"></div>
             </section>
 
-            <section class="section" aria-labelledby="branches-title">
-                <h2 class="section-title" id="branches-title">全部分支 <small id="branches-count"></small></h2>
+            <section class="section" aria-labelledby="items-title">
+                <h2 class="section-title" id="items-title">全部内容 <small id="items-count"></small></h2>
+                <p class="note group-note">分支、组件与设计都在这一张表里。点名字读它的内容（被隐藏的也读得到）。</p>
                 <div class="table-wrap">
                     <table>
-                        <caption class="visually-hidden">工坊里的全部分支，含被隐藏的</caption>
+                        <caption class="visually-hidden">工坊里的全部分支、组件与设计，含被隐藏的</caption>
                         <thead>
                             <tr>
-                                <th scope="col">分支</th>
+                                <th scope="col">内容</th>
                                 <th scope="col">状态</th>
                                 <th scope="col" class="cell-reports">举报</th>
-                                <th scope="col">第几版 · 节点 · 下载</th>
+                                <th scope="col">第几版 · 规模 · 下载</th>
                                 <th scope="col">操作</th>
                             </tr>
                         </thead>
-                        <tbody id="branches"></tbody>
+                        <tbody id="items"></tbody>
                     </table>
                 </div>
             </section>
@@ -80,17 +81,25 @@
 
     <footer class="site-foot">
         <div class="wrap">
-            <a href="/">回到分支列表</a>
+            <a href="/">回到工坊列表</a>
         </div>
     </footer>
 
+    <dialog id="peek" class="peek-dialog" aria-labelledby="peek-title">
+        <div class="dialog-head">
+            <h2 id="peek-title">内容</h2>
+            <button type="button" class="icon-button" data-close aria-label="关闭"></button>
+        </div>
+        <div id="peek-body" class="peek-body"></div>
+    </dialog>
+
     <dialog id="confirm" aria-labelledby="confirm-title">
         <div class="dialog-head">
-            <h2 id="confirm-title">删除这一支分支？</h2>
+            <h2 id="confirm-title">删除？</h2>
             <button type="button" class="icon-button" data-close aria-label="关闭"></button>
         </div>
         <p class="note" id="confirm-text"></p>
-        <p class="note">它的举报一起删掉。作者那边留着密钥，但再传就算一支新的，编号也换了。只是先不让人看见的话，用「隐藏」。</p>
+        <p class="note">它的封面与举报一起删掉。作者那边留着密钥，但再传就算新的一件，编号也换了。只是先不让人看见的话，用「隐藏」。</p>
         <div class="row dialog-actions">
             <button type="button" class="button" data-close>不删</button>
             <button type="button" class="button button-danger" id="confirm-delete">删除</button>
