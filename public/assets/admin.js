@@ -11,9 +11,9 @@ import { BRAND, KIND_NAMES, SHELVES, h, icon, number, when } from './ui.js';
 const $ = selector => document.querySelector(selector);
 const STORE = 'jinhua-workshop-admin';
 // 三样东西：管理接口里的类别、工坊列表里的那一栏、怎么称呼。
-const TABLES = { branch: 'branches', component: 'components', design: 'designs' };
-const LABEL = { branch: '分支', component: '组件', design: '设计' };
-const UNIT = { branch: '支', component: '件', design: '件' };
+const TABLES = { pack: 'packs', branch: 'branches', component: 'components', design: 'designs' };
+const LABEL = { pack: '整合包', branch: '分支', component: '组件', design: '设计' };
+const UNIT = { pack: '个', branch: '支', component: '件', design: '件' };
 let key = sessionStorage.getItem(STORE) ?? '';
 let overview = null;
 // 正在读的那一趟的号：慢的那一趟回来时对不上号就丢掉。
@@ -62,7 +62,7 @@ async function load() {
         overview = data;
         const works = kind => data.works.filter(item => item.kind === kind);
         const hidden = [...data.branches, ...data.works].filter(item => item.hidden).length;
-        $('#summary').textContent = `分支 ${data.branches.length} ${UNIT.branch}、组件 ${works('component').length} ${UNIT.component}、设计 ${works('design').length} ${UNIT.design}`
+        $('#summary').textContent = `分支 ${data.branches.length} ${UNIT.branch}、组件 ${works('component').length} ${UNIT.component}、设计 ${works('design').length} ${UNIT.design}、整合包 ${works('pack').length} 个`
             + `，隐藏着 ${hidden} 件；待处理的举报 ${data.reports.length} 条。`;
         $('#reports-count').textContent = `${data.reports.length} 条`;
         $('#items-count').textContent = `${data.branches.length + data.works.length} 件`;
@@ -241,7 +241,7 @@ async function peek(item) {
     }
     if (mine !== peeking) return;
     // 对话框自己有关闭，不再放返回列表的链接。
-    reader.body.replaceChildren(item.shelf === 'branch' ? branchDetail(data, [], '') : workDetail(item.shelf, data, [], ''));
+    reader.body.replaceChildren(item.shelf === 'pack' ? h('pre', { text: JSON.stringify(data.pkg, null, 2) }) : item.shelf === 'branch' ? branchDetail(data, [], '') : workDetail(item.shelf, data, [], ''));
     reader.dialog.scrollTop = 0;
 }
 for (const button of reader.dialog.querySelectorAll('[data-close]')) button.addEventListener('click', () => reader.dialog.close());

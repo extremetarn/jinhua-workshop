@@ -16,10 +16,11 @@ const view = { list: $('#view-list'), detail: $('#view-detail') };
 const form = $('#filters');
 const slots = { state: $('#list-state'), items: $('#items'), pager: $('#pager'), count: $('#count'), picks: $('#picks'), notice: null };
 const report = { dialog: $('#report'), title: $('#report-title'), form: $('#report-form'), text: $('#report-text'), error: $('#report-error'), submit: $('#report-form [type="submit"]'), target: null, button: null };
-const TABS = ['branches', 'components', 'designs'];
+const TABS = ['branches', 'components', 'designs', 'packs'];
 const BRANCH_KINDS = [['', '全部'], ['tech', '科技'], ['part', '进化部件'], ['thought', '思想'], ['mixed', '混合']];
 // 各栏搜索时搜得到什么、什么都没有时说什么。
 const NOTES = {
+    packs: { hint: '在科研台的创意工坊里一键应用。', empty: '到科研台的创意工坊里挑选 MOD，发布第一份整合包。' },
     branches: { hint: '搜索也搜作者、节点的名字、别名与解锁出来的东西。', empty: '头一支可以是你的：在编辑器里写几个节点，传上来。' },
     components: { hint: '搜索也搜作者、设计器与部位的名字、舰装的设定。', empty: '在酒馆的「进化科研台」的设计器里新建一件自建的部件，点「传到工坊」。' },
     designs: { hint: '搜索也搜作者、题目、各部位选的样式、颜色与用到的部件的名字。', empty: '在酒馆的「进化科研台」的设计器里做一件设计，点「传到工坊」。' },
@@ -86,6 +87,7 @@ const narrowLabel = (designer, value) => (value ? slotName(designerOf(designer),
 // 筛选的那几栏跟着栏走：分支按类别挑（分段的单选）；组件与设计从下拉里挑设计器，组件再挑部位。
 // 重画会换掉控件、丢了焦点：没换栏也没换设计器时只把选中的那一项对上，不重画。
 function renderPicks(state) {
+    if (state.tab === 'packs') { slots.picks.dataset.tab = 'packs'; slots.picks.replaceChildren(); return; }
     const kept = slots.picks.dataset.tab;
     if (state.tab === 'branches') {
         if (kept === 'branches') {
@@ -171,14 +173,14 @@ function workCard(item, tab) {
     const designer = designerOf(item.designer);
     const link = h('a', { class: 'work', href: `/?${SHELVES[tab].key}=${item.id}` });
     openThrough(link, { table: tab, id: item.id });
-    const mark = tab === 'components' ? (item.designer === 'ship' ? 'device' : item.designer) : item.designer;
+    const mark = tab === 'packs' ? 'building' : tab === 'components' ? (item.designer === 'ship' ? 'device' : item.designer) : item.designer;
     const category = tab === 'components' ? slotName(designer, item.category) : '';
     link.append(
         art({ cover: item.cover, mark }),
         h('div', { class: 'work-body' },
             h('h2', { class: 'work-name', text: item.name }),
             h('div', { class: 'work-marks' },
-                h('span', { class: 'kind mark-' + item.designer, text: designer?.name ?? item.designer }),
+                h('span', { class: 'kind mark-' + item.designer, text: tab === 'packs' ? item.category + ' 件作品' : designer?.name ?? item.designer }),
                 category && category !== (designer?.name ?? item.designer) ? h('span', { class: 'badge', text: category }) : null),
             h('p', { class: 'byline', text: [item.author, `第 ${item.version} 版`, `下载 ${number(item.downloads)}`].join(' · ') }),
             item.summary ? h('p', { class: 'work-summary', text: item.summary }) : null,
@@ -199,7 +201,7 @@ async function showList(state) {
     // 表单填成地址栏里的样子：从详情退回来时条件还在。
     form.elements.q.value = state.q;
     form.elements.sort.value = state.sort;
-    form.elements.q.placeholder = { branches: '名字、作者、节点、解锁出来的东西', components: '名字、作者、设计器、部位', designs: '名字、作者、题目、样式' }[state.tab];
+    form.elements.q.placeholder = { packs: '包名、整理者、MOD 编号', branches: '名字、作者、节点、解锁出来的东西', components: '名字、作者、设计器、部位', designs: '名字、作者、题目、样式' }[state.tab];
     // 换了一栏：旧的清单先撤下来，免得读取的时候两样东西叠在一起。
     const switched = slots.items.dataset.tab !== state.tab;
     if (switched) {
@@ -314,7 +316,19 @@ async function showDetail({ table, id }) {
     const back = typeof history.state?.list === 'string' ? history.state.list : table === 'branches' ? '/' : `/?tab=${table}`;
     const download = h('button', { class: 'button button-primary', type: 'button', onclick: () => saveFile(item.name, data.pkg, ext) }, icon('download'), `下载${label}文件`);
     const complain = h('button', { class: 'button', type: 'button', onclick: () => openReport(table, item.id, complain) }, icon('flag'), '举报');
-    view.detail.replaceChildren(table === 'branches' ? branchDetail(data, [download, complain], back) : workDetail(ext, data, [download, complain], back));
+    view.detail.replaceChildren(table === 'packs' ? h('article', { class: 'detail pack-page' },
+        h('a', { href: back, text: '← 返回列表' }),
+        h('header', {}, h('small', { text: '整合包 · ' + data.members.length + ' 件作品' }),
+            h('h1', { text: item.name }), h('p', { text: item.summary }),
+            h('p', { class: 'byline', text: item.author + ' 整理 · 第 ' + item.version + ' 版 · ' + item.id })),
+        h('p', { class: 'pack-tip', text: '在进化科研台打开「创意工坊 → 整合包」，搜索包名或编号后点「一键应用」。' }),
+        h('p', { class: 'detail-notice', role: 'status' }),
+        h('div', { class: 'pack-members' }, ...data.members.map(m => h('a', {
+            href: '/?' + (m.kind === 'branch' ? 'id' : m.kind) + '=' + m.id,
+        }, h('small', { text: ({ branch: '分支', component: '组件', design: '设计' })[m.kind] }),
+            h('strong', { text: m.name || m.id }), h('span', { text: m.author || '已下架' }),
+            h('span', { text: 'v' + m.version + (m.current && m.current !== m.version ? '（已更新）' : '') })))),
+        h('div', { class: 'pack-options' }, download, complain)) : table === 'branches' ? branchDetail(data, [download, complain], back) : workDetail(ext, data, [download, complain], back));
     slots.notice = view.detail.querySelector('.detail-notice');
     // 站内点进来的：把视线挪到它的名字上。
     if (stepped) {

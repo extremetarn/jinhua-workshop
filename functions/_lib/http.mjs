@@ -37,7 +37,7 @@ const CORS = {
 // 正文的上限：一样东西至多 20 万字；汉字在 UTF-8 里占三个字节，封面的两张图写成 data URL 还要涨三分之一，都留足余量。
 const BODY_MOST = Math.max(LIMITS.payload, DESIGN_LIMITS.payload) * 4 + Math.ceil((COVER_LIMITS.bytes + COVER_LIMITS.thumbBytes) * 4 / 3) + 40000;
 // 地址栏里的名字 → 哪一类东西。
-const TABLES = { branches: 'branch', components: 'component', designs: 'design' };
+const TABLES = { branches: 'branch', components: 'component', designs: 'design', packs: 'pack' };
 
 export function reply(body, status = 200, headers = {}) {
     const text = status === 204 ? null : JSON.stringify(body);
@@ -70,10 +70,10 @@ function same(left, right) {
     return gap === 0;
 }
 
-async function readJson(request) {
-    if (Number(request.headers.get('Content-Length') ?? 0) > BODY_MOST) throw new Refused(413, '发来的东西太大了。');
+async function readJson(request, most = BODY_MOST) {
+    if (Number(request.headers.get('Content-Length') ?? 0) > most) throw new Refused(413, '发来的东西太大了。');
     const text = await request.text();
-    if (text.length > BODY_MOST) throw new Refused(413, '发来的东西太大了。');
+    if (text.length > most) throw new Refused(413, '发来的东西太大了。');
     let body;
     try {
         body = JSON.parse(text);
@@ -142,7 +142,7 @@ export async function handle(request, env, service) {
             return reply(await service.admin.detail(parts[3]));
         }
 
-        const kind = TABLES[parts[1]];
+        const kind = Object.hasOwn(TABLES, parts[1]) && TABLES[parts[1]];
         if (kind) {
             const id = parts[2];
             if (count === 2) {
@@ -153,7 +153,7 @@ export async function handle(request, env, service) {
                     }));
                 }
                 if (method === 'POST') {
-                    const body = await readJson(request);
+                    const body = await readJson(request, kind === 'pack' ? 1900000 : BODY_MOST);
                     const target = typeof body.id === 'string' ? body.id.trim() : '';
                     return reply(await service.upload(kind, { pkg: body.pkg, id: target, key: author(), ip, cover: body.cover ?? null }), target ? 200 : 201);
                 }

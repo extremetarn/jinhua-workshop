@@ -937,10 +937,10 @@ dialog::backdrop {
 
 /* ---------- 三栏的切换 ---------- */
 
-/* 分支、组件、设计各一栏：一排三格，当前的那一格抬起，左边一道芽绿。 */
+/* 分支、组件、设计、整合包各一栏：一排四格，当前的那一格抬起，左边一道芽绿。 */
 .kinds {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 8px;
     margin-bottom: 16px;
 }
@@ -984,6 +984,7 @@ dialog::backdrop {
 /* 窄屏上一格放不下一行说明：让它折成两行，不截字。 */
 @media (max-width: 480px) {
     .kinds {
+        grid-template-columns: 1fr 1fr;
         gap: 6px;
     }
 
@@ -1443,3 +1444,14 @@ dialog .field {
 [hidden] {
     display: none !important;
 }
+
+.pack-page { max-width: 860px; margin: 0 auto; overflow-wrap: anywhere }
+.pack-page header { margin-top: 20px; padding: 26px; border: 1px solid var(--border); border-radius: var(--radius); background: linear-gradient(115deg,#203c34,var(--surface)) }
+.pack-page header h1 { margin: 6px 0; font-size: 2rem }
+.pack-page header p { margin: 6px 0 }
+.pack-page small { color: var(--accent) }
+.pack-tip { color: var(--muted); margin: 18px 0 }
+.pack-members a { display: grid; grid-template-columns: 48px 1fr auto auto; gap: 12px; padding: 14px; border-bottom: 1px solid var(--border); align-items: center; text-decoration: none }
+.pack-members a:hover { background: var(--surface) }
+.pack-members span { color: var(--muted); font-size: .88rem }
+.pack-options { display: flex; gap: 10px; margin-top: 24px }

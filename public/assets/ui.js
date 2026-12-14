@@ -3,6 +3,7 @@
 export const KIND_NAMES = { tech: '科技', part: '进化部件', thought: '思想', mixed: '混合' };
 // 工坊里的三样东西：地址栏里的那一段（也是接口路径的最后一段）、单篇详情时地址栏里的名字、量词。
 export const SHELVES = {
+    packs: { one: 'pack', key: 'pack', unit: '个', label: '整合包' },
     branches: { one: 'branch', key: 'id', unit: '支', label: '分支' },
     components: { one: 'component', key: 'component', unit: '件', label: '组件' },
     designs: { one: 'design', key: 'design', unit: '件', label: '设计' },

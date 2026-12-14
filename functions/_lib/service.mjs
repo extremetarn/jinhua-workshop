@@ -198,7 +198,52 @@ export function createService({ db, contract, now = Date.now, random = Math.rand
 
     // 三样东西各在哪张表、怎么称呼、怎么核对、存进哪几列、列表里怎么写。
     // 语句里拼进去的表名、列名、类别都是这里写死的字面，没有一样来自来访的东西。
+    // 整合包只保存清单。成员必须来自同一工坊的公开版本，不能递归引用整合包。
+    // 用 SQLite 的 json_each 逐项关联，两张来源表均按主键查，避免每个成员一次 D1 请求。
+    async function resolveMembers(items) {
+        const { results } = await db.prepare(`
+            SELECT j.key AS idx, coalesce(b.name, w.name) AS name, coalesce(b.author, w.author) AS author,
+                   coalesce(b.version, w.version) AS current
+            FROM json_each(?) j
+            LEFT JOIN branches b ON j.value ->> '$.kind' = 'branch' AND b.id = j.value ->> '$.id' AND b.hidden = 0
+            LEFT JOIN works w ON w.kind = j.value ->> '$.kind' AND w.id = j.value ->> '$.id' AND w.hidden = 0
+            ORDER BY j.key`).bind(JSON.stringify(items)).all();
+        return results.map(({ idx, name, author, current }) => ({ ...items[idx], name, author, current }));
+    }
+
+    async function checkPack(pkg) {
+        if (pkg?.format !== 'jinhua-pack' || pkg.schema !== 1 || !Array.isArray(pkg.items) || !pkg.items.length)
+            throw new Refused(400, '整合包必须包含至少一件工坊作品。');
+        const meta = {};
+        for (const [field, label, max] of [['name', '包名', 24], ['author', '作者', 24], ['summary', '简介', 120]]) {
+            const value = pkg.meta?.[field];
+            if (typeof value !== 'string' || !value.trim() || value.length > max || /[<>\x00-\x1f\x7f]|\{\{|\}\}/u.test(value))
+                throw new Refused(400, label + '须为 1 至 ' + max + ' 字的纯文本。');
+            meta[field] = value.trim();
+        }
+        const seen = new Set();
+        const items = pkg.items.map((entry, i) => {
+            const { kind, id, version } = entry ?? {};
+            if (!['branch', 'component', 'design'].includes(kind) || typeof id !== 'string' || !ID.test(id)
+                || !Number.isSafeInteger(version) || version < 1) throw new Refused(400, '第 ' + (i + 1) + ' 件的类别、编号或版本无效。');
+            const key = kind + ':' + id;
+            if (seen.has(key)) throw new Refused(400, '重复收录了 ' + key);
+            seen.add(key);
+            return { kind, id, version };
+        });
+        const members = await resolveMembers(items);
+        const outdated = members.filter(m => m.current !== m.version);
+        if (outdated.length) throw new Refused(409, '有作品已更新或下架，请重新选取。', outdated.map(m => m.name || m.id));
+        return { problems: [], pkg: { format: 'jinhua-pack', schema: 1, meta, items } };
+    }
+
     const shelves = {
+        pack: {
+            ...work('pack', '个'), label: '整合包', this: '这个整合包', that: '这个整合包', filters: [],
+            check: checkPack, stored: checked => checked.pkg,
+            fields: ({ pkg }, text) => ({ kind: 'pack', ...pkg.meta, designer: '', category: String(pkg.items.length),
+                pkg: text, size: text.length, terms: pkg.items.map(m => m.id).join(' ') }),
+        },
         branch: {
             kind: 'branch', table: 'branches', alias: 'b', plural: 'branches', label: '分支', unit: '支',
             this: '这一支分支', that: '这支分支', key: 'branch', most: MAX_BRANCHES, scoped: false,
@@ -221,7 +266,7 @@ export function createService({ db, contract, now = Date.now, random = Math.rand
         design: work('design', '件'),
     };
     const shelfOf = kind => {
-        const shelf = shelves[kind];
+        const shelf = Object.hasOwn(shelves, kind) && shelves[kind];
         if (!shelf) throw new Refused(400, KIND_MESSAGE);
         return shelf;
     };
@@ -284,8 +329,10 @@ export function createService({ db, contract, now = Date.now, random = Math.rand
         const words = String(q ?? '').trim().slice(0, 40);
         if (words) {
             const like = `%${literal(words.toLowerCase())}%`;
-            terms.push(SEARCH);
+            if (shelf.kind === 'pack') { terms.push('(' + SEARCH + ' OR w.id = ?)'); }
+            else terms.push(SEARCH);
             params.push(like, like, like, like);
+            if (shelf.kind === 'pack') params.push(words.toLowerCase());
         }
         const joined = terms.join(' AND ');
         const total = (await db.prepare(`SELECT COUNT(*) AS total FROM ${shelf.table} ${shelf.alias} WHERE ${joined}`).bind(...params).first()).total;
@@ -304,7 +351,9 @@ export function createService({ db, contract, now = Date.now, random = Math.rand
         const row = await find(shelf, `*, ${stampOf(shelf)} AS cover`, id, ' AND hidden = 0');
         if (!row) throw new Refused(404, `工坊里没有${shelf.this}。`);
         if (tally) await db.prepare(`UPDATE ${shelf.table} SET downloads = downloads + 1 WHERE id = ?`).bind(id).run();
-        return { [shelf.key]: publicOf(tally ? { ...row, downloads: row.downloads + 1 } : row, shelf), pkg: JSON.parse(row.pkg) };
+        const pkg = JSON.parse(row.pkg);
+        const members = shelf.kind === 'pack' ? await resolveMembers(pkg.items) : undefined;
+        return { [shelf.key]: publicOf(tally ? { ...row, downloads: row.downloads + 1 } : row, shelf), pkg, ...(members ? { members } : {}) };
     }
 
     // 上传一样东西。id 写着的时候是给那一件传新版本：要带它原作者的密钥。版本号由工坊记，每次加一。
@@ -313,7 +362,7 @@ export function createService({ db, contract, now = Date.now, random = Math.rand
     async function upload(shelf, { pkg, id = '', key, ip, cover = null }) {
         needKey(key);
         await gently(ip);
-        const checked = shelf.check(pkg);
+        const checked = await shelf.check(pkg);
         if (checked.problems.length) throw new Refused(400, `${shelf.that}有 ${checked.problems.length} 处不合格，传不上来。`, checked.problems);
         const picture = cover === null ? null : checkCover(cover);
         if (picture?.problems.length) throw new Refused(400, `${shelf.that}的封面有 ${picture.problems.length} 处不合格，传不上来。`, picture.problems);
